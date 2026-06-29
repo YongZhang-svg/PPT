@@ -21,7 +21,6 @@ class CreateTaskRequest(BaseModel):
     page_count: str = "auto"
     template: str = "ai"
     model: str = "GLM-5.1"
-    user_id: str = "admin"
 
 
 class TaskResponse(BaseModel):
@@ -40,7 +39,9 @@ class TaskResponse(BaseModel):
     worker_id: Optional[str] = None
     model: str = "GLM-5.1"
     node_id: Optional[str] = None
-    user_id: Optional[str] = None
+    login_name: Optional[str] = None
+    user_name: Optional[str] = None
+    linked_org_name: Optional[str] = None
     file_url: Optional[str] = None
     svg_urls: Optional[List[Any]] = None
 
