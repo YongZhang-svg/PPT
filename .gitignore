@@ -220,3 +220,5 @@ __marimo__/
 frontend/node_modules
 
 .openharness/data/sessions
+*.tar.gz
+*.tar
