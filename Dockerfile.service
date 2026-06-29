@@ -1,0 +1,29 @@
+FROM ppt-master:backend
+
+ENV LANG=zh_CN.UTF-8 \
+    LC_ALL=zh_CN.UTF-8 \
+    LANGUAGE=zh_CN:zh
+
+WORKDIR /app
+
+# # ── Install Python Dependencies ─────────────────────────────
+# COPY requirements.txt /app/requirements.txt
+# RUN pip install -r /app/requirements.txt
+
+# ── Install minio library ───────────────────────────────
+RUN pip install minio --trusted-host pypi.org --trusted-host files.pythonhosted.org --no-cache-dir
+
+# ── Install tini (僵尸进程收割) ──────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+
+# ── Pre-install oh TUI frontend (npm install at build time) ───
+# Run oh once to trigger npm install, so it's baked into the image
+# and no internet access needed at runtime (air-gapped / intranet)
+
+# ── Runtime Configuration ───────────────────────────────────
+# Default port for FastAPI server
+EXPOSE 8000
+
+# FastAPI entry point，使用 tini 作为 init 进程收割僵尸
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

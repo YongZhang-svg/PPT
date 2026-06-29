@@ -1,0 +1,99 @@
+services:
+  postgresql:
+    image: postgres:16-alpine
+    container_name: ppt-postgres
+    environment:
+      - POSTGRES_USER=ppt
+      - POSTGRES_PASSWORD=ppt123
+      - POSTGRES_DB=ppt_agent
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 1g
+
+  minio:
+    image: minio/minio
+    container_name: ppt-minio
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin123
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"    # S3 API
+      - "9001:9001"    # Web Console
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
+
+  nginx:
+    image: nginx:alpine
+    container_name: ppt-nginx
+    ports:
+      - "8090:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - agent-glm
+      - postgresql
+      - minio
+      - frontend
+    restart: unless-stopped
+
+  agent-glm:
+    image: ppt-master:backend-node
+    container_name: ppt-glm-agent
+    command:
+      ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws-ping-interval", "240", "--ws-ping-timeout", "240"]
+    environment:
+      - PROJECTS_ROOT=/app/projects
+      - TZ=Asia/Shanghai
+      - LANG=C.UTF-8
+      - LC_ALL=C.UTF-8
+      - MACHINE_ID=GLM-5.1
+      - MAX_CONCURRENT=3
+      - MAX_USER_CONCURRENT=1
+      - DATABASE_URL=postgresql://ppt:ppt123@postgresql:5432/ppt_agent
+      # MinIO 配置（连接 Docker 网络内的 minio 容器）
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin123
+      - MINIO_BUCKET_NAME=ppt-files
+      - MINIO_SECURE=false
+      - MINIO_BASE_URL=http://localhost:8090/minio    # 外部访问 URL，由 nginx 代理
+    volumes:
+      - ./.openharness:/root/.openharness
+      - ./.openharness:/app/.openharness
+      - ./backend:/app/backend
+      - ppt_projects:/app/projects
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64G
+        reservations:
+          memory: 16G
+  
+  frontend:
+    image: ppt-master:frontend
+    container_name: ppt-frontend
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  ppt_projects:
+  minio_data:

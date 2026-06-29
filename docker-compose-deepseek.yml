@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  agent-deepseek:
+    image: ppt-master:backend-node
+    container_name: ppt-deepseek-agent
+    stdin_open: true
+    tty: true
+    ports:
+      - "8096:8000"
+    command:
+      ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws-ping-interval", "240", "--ws-ping-timeout", "240"]
+    environment:
+      - PROJECTS_ROOT=/app/projects
+      - TZ=Asia/Shanghai
+      - MACHINE_ID=DeepSeek-V4-Flash
+      - MAX_CONCURRENT=3
+      - DATABASE_URL=postgresql://ppt:ppt123@postgresql:5432/ppt_agent
+      # MinIO 配置（连接 GLM 节点 Docker 网络内的 minio 容器）
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin123
+      - MINIO_BUCKET_NAME=ppt-files
+      - MINIO_SECURE=false
+      - MINIO_BASE_URL=    # 外部访问 URL，由 nginx 代理，部署时按需设置
+    volumes:
+      - ./.openharness:/root/.openharness
+      - ./.openharness:/app/.openharness
+      - ./backend:/app/backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64G
+        reservations:
+          memory: 16G

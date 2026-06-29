@@ -1,0 +1,13 @@
+services:
+  # ─── 生产环境网关 nginx ─────────────────────────────────
+  # strip /ppt_agent 前缀后转发到主 nginx (8090)
+  gateway:
+    image: nginx:alpine
+    container_name: ppt-gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
