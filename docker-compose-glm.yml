@@ -72,7 +72,6 @@ services:
       - MINIO_SECRET_KEY=minioadmin123
       - MINIO_BUCKET_NAME=ppt-files
       - MINIO_SECURE=false
-      - MINIO_BASE_URL=http://localhost:8090/minio    # 外部访问 URL，由 nginx 代理
     volumes:
       - ./.openharness:/root/.openharness
       - ./.openharness:/app/.openharness
