@@ -46,7 +46,6 @@ class Settings:
     MINIO_SECRET_KEY: str = os.getenv("MINIO_SECRET_KEY", "")
     MINIO_BUCKET_NAME: str = os.getenv("MINIO_BUCKET_NAME", "ppt-files")
     MINIO_SECURE: bool = os.getenv("MINIO_SECURE", "false").lower() == "true"
-    MINIO_BASE_URL: str = os.getenv("MINIO_BASE_URL", "")
 
     # 任务执行超时（2.5 小时），超过此时间自动标记为 failed
     TASK_TIMEOUT: int = int(os.getenv("TASK_TIMEOUT", "9000"))

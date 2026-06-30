@@ -63,7 +63,7 @@ class QueueStatus(BaseModel):
 
 class UserHistoryResponse(BaseModel):
     """用户历史响应"""
-    user_id: str
+    login_name: str
     total: int
     limit: int
     offset: int

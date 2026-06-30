@@ -152,6 +152,50 @@ async def _handle_get_log(task_id: str):
         logger.warning(f"Failed to read log file for task {task_id}: {e}")
 
 
+async def _handle_queue_resume(task_id: str):
+    """处理排队 WS 断点续连：回放缓冲消息 + 发送当前状态"""
+    logger.info(f"Handling queue resume for task {task_id}")
+    queue_key = f"queue_{task_id}"
+    
+    # 1. 回放缓冲的所有排队消息
+    buffered = ws_manager.get_buffered_messages(queue_key)
+    if buffered:
+        logger.info(f"Replaying {len(buffered)} buffered queue messages for task {task_id}")
+        for msg in buffered:
+            await ws_manager.send_message(queue_key, msg)
+    
+    # 2. 发送当前任务状态
+    task = task_store.get_task(task_id)
+    if task:
+        status = task.get("status")
+        queue_position = task.get("queue_position", 0)
+        
+        if status == "running":
+            await ws_manager.send_message(queue_key, {
+                "type": "queue_started",
+                "task_id": task_id,
+                "message": "轮到您了，正在启动 PPT 生成任务...",
+            })
+        elif status == "pending" and queue_position > 0:
+            await ws_manager.send_message(queue_key, {
+                "type": "queue_update",
+                "task_id": task_id,
+                "position": queue_position,
+            })
+        elif status == "cancelled":
+            await ws_manager.send_message(queue_key, {
+                "type": "queue_cancelled",
+                "task_id": task_id,
+                "reason": "排队已取消",
+            })
+        else:
+            await ws_manager.send_message(queue_key, {
+                "type": "queue_connected",
+                "task_id": task_id,
+                "message": "连接已恢复",
+            })
+
+
 # ========== 队列 WebSocket ==========
 
 
@@ -186,7 +230,17 @@ async def queue_websocket_endpoint(websocket: WebSocket, task_id: str):
             # 处理客户端请求
             try:
                 request = json.loads(data)
-                if request.get("action") == "get_position":
+                msg_type = request.get("type")
+                action = request.get("action")
+                
+                # 处理心跳
+                if msg_type == "ping":
+                    await websocket.send_json({"type": "pong"})
+                    continue
+                if msg_type == "pong":
+                    continue
+                
+                if action == "get_position":
                     # 重新获取队列位置
                     task = task_store.get_task(task_id)
                     if task:
@@ -206,16 +260,20 @@ async def queue_websocket_endpoint(websocket: WebSocket, task_id: str):
                                 "task_id": task_id,
                                 "position": queue_position,
                             })
+                
+                # 处理断点续连请求
+                elif action == "resume":
+                    await _handle_queue_resume(task_id)
+                    
             except json.JSONDecodeError:
                 pass
 
     except WebSocketDisconnect:
         logger.info(f"Queue WebSocket disconnected for task {task_id}")
-        # 队列断线取消 pending 任务
-        await _cancel_task_on_queue_disconnect(task_id)
+        # 【断点续连】排队 WebSocket 断开时不取消 pending 任务
+        # 任务继续在后台排队，前端重连后可恢复
     except Exception as e:
         logger.error(f"Queue WebSocket error for task {task_id}: {e}")
-        await _cancel_task_on_queue_disconnect(task_id)
     finally:
         ws_manager.disconnect(f"queue_{task_id}")
         logger.info(f"Queue WebSocket connection closed for task {task_id}")

@@ -203,6 +203,80 @@ class MinIOService:
 
     # ─── 删除 ─────────────────────────────────────────
 
+    # ─── 模板 zip 上传/下载/解压 ──────────────────────
+
+    async def upload_template_zip(self, login_name: str, template_id: str,
+                                    local_zip_path: str) -> Optional[str]:
+        """上传用户模板 zip 到 MinIO
+
+        Path: users/{login_name}/templates/{template_id}/template.zip
+
+        Returns:
+            代理 URL 或 None
+        """
+        object_key = f"users/{login_name}/templates/{template_id}/template.zip"
+        return await self._upload(object_key, local_zip_path)
+
+    async def download_template_zip(self, object_key: str, dest_dir: str) -> Optional[str]:
+        """从 MinIO 下载模板 zip 到本地目录
+
+        Args:
+            object_key: MinIO 对象路径
+            dest_dir: 下载到的目标目录
+
+        Returns:
+            本地 zip 文件路径，或 None
+        """
+        import os
+        if not self._init_client():
+            return None
+
+        os.makedirs(dest_dir, exist_ok=True)
+        local_path = os.path.join(dest_dir, "template.zip")
+
+        try:
+            loop = asyncio.get_event_loop()
+
+            def _do_download():
+                response = self._client.get_object(
+                    settings.MINIO_BUCKET_NAME, object_key
+                )
+                with open(local_path, "wb") as f:
+                    for chunk in response.stream(32 * 1024):
+                        f.write(chunk)
+                response.close()
+                response.release_conn()
+                return local_path
+
+            result = await loop.run_in_executor(None, _do_download)
+            logger.info(f"Downloaded template zip to {local_path}")
+            return result
+        except Exception as e:
+            logger.error(f"Failed to download template zip {object_key}: {e}")
+            return None
+
+    @staticmethod
+    def extract_template_zip(zip_path: str, extract_dir: str) -> bool:
+        """解压模板 zip 到目标目录
+
+        Args:
+            zip_path: zip 文件路径
+            extract_dir: 解压目标目录
+
+        Returns:
+            是否成功
+        """
+        import zipfile
+        try:
+            os.makedirs(extract_dir, exist_ok=True)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(extract_dir)
+            logger.info(f"Extracted template zip to {extract_dir}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to extract template zip {zip_path}: {e}")
+            return False
+
     async def delete_file(self, object_key: str) -> bool:
         """从 MinIO 删除文件"""
         if not self._init_client():

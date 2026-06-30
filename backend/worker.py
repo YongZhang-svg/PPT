@@ -52,6 +52,35 @@ class Worker:
     async def start(self):
         """延迟启动后台组件"""
         await self.agent_service.start()
+        # 启动时清理残留的 pending/running 任务（服务重启导致）
+        await self._mark_stale_tasks_as_failed()
+
+    async def _mark_stale_tasks_as_failed(self):
+        """将残留的 pending/running 任务标记为 failed
+        
+        服务重启后，数据库中仍处于 pending/running 状态的任务
+        对应的 worker 进程已经消失，永远不会被处理。
+        """
+        try:
+            all_tasks = self.task_store.list_tasks(limit=1000)
+            stale_count = 0
+            for task in all_tasks:
+                status = task.get("status")
+                if status in ("pending", "running"):
+                    task_id = task["task_id"]
+                    self.task_store.update_task(
+                        task_id,
+                        status=TaskStatus.FAILED,
+                        error="服务重启，任务中断",
+                        message="服务重启，任务已中断"
+                    )
+                    stale_count += 1
+                    logger.info(f"Stale task {task_id} (status={status}) marked as failed due to service restart")
+            
+            if stale_count > 0:
+                logger.info(f"Marked {stale_count} stale tasks as failed on startup")
+        except Exception as e:
+            logger.error(f"Failed to mark stale tasks: {e}")
 
     async def start_minio_cleanup(self, interval: int = 86400):
         """启动 MinIO 定期清理（默认每天执行一次，清理 30 天前的文件）"""

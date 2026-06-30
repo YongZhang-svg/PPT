@@ -258,7 +258,7 @@ async def get_user_history(login_name: str, limit: int = 50, offset: int = 0):
     user_tasks = [
         t for t in all_tasks
         if t.get("login_name") == login_name
-        and t.get("status") not in ("pending", "deleted")
+        and t.get("status") != "deleted"
         and (t.get("created_at") or 0) >= one_month_ago
     ]
     user_tasks.sort(key=lambda t: t.get("created_at", 0), reverse=True)
@@ -267,7 +267,7 @@ async def get_user_history(login_name: str, limit: int = 50, offset: int = 0):
     page = user_tasks[offset:offset + limit]
 
     return UserHistoryResponse(
-        user_id=login_name,
+        login_name=login_name,
         total=total,
         limit=limit,
         offset=offset,

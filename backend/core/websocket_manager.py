@@ -127,8 +127,8 @@ class ConnectionManager:
         """缓存消息到缓冲区，只缓存可恢复的消息类型"""
         msg_type = message.get("type", "")
         
-        # 只缓存这些类型的消息
-        if msg_type not in ("preview", "log", "status", "svg_status", "completed", "task_ended", "error"):
+        # 只缓存这些类型的消息（含 queue 系列消息，支持排队 WS 断点恢复）
+        if msg_type not in ("preview", "log", "status", "svg_status", "completed", "task_ended", "error", "queue_update", "queue_started", "queue_cancelled", "queue_connected"):
             return
         
         # 初始化缓冲区

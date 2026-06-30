@@ -551,7 +551,6 @@ class TaskStore:
             
         return [dict(row) for row in rows]
 
-    # ─── 内部方法 ──────────────────────────────────────
 
     @staticmethod
     def _row_to_dict(row) -> Optional[Dict]:
