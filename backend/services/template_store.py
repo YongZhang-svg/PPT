@@ -123,22 +123,30 @@ class TemplateStore:
         import time
         now = time.time()
         builtins = [
-            ("ai",       "智能通用",     "通用", True,  now, now),
-            ("bocomm",   "交通银行模板", "汇报", True,  now, now),
-            ("v2_bocom", "银行营销宣讲", "汇报", True,  now, now),
-            ("v3_bocom", "银行内部培训", "汇报", True,  now, now),
-            ("v4_bocom", "银行项目方案", "汇报", True,  now, now),
-            ("v5_bocom", "银行数据经营", "汇报", True,  now, now),
-            ("party",    "党建",         "党建", True,  now, now),
+            ("ai",       "智能通用",     "通用", True,  ["all"], now, now),
+            ("bocomm",   "交通银行模板", "汇报", True,  ["all"], now, now),
+            ("v2_bocom", "银行营销宣讲", "汇报", True,  ["all"], now, now),
+            ("v3_bocom", "银行内部培训", "汇报", True,  ["all"], now, now),
+            ("v4_bocom", "银行项目方案", "汇报", True,  ["all"], now, now),
+            ("v5_bocom", "银行数据经营", "汇报", True,  ["all"], now, now),
+            ("party",    "党建",         "党建", True,  [],    now, now),
         ]
         with self._get_cursor() as cur:
             for row in builtins:
                 cur.execute(
-                    """INSERT INTO templates (id, name, tag, public, created_at, updated_at)
-                       VALUES (%s, %s, %s, %s, %s, %s)
+                    """INSERT INTO templates (id, name, tag, public, granted_users, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)
                        ON CONFLICT (id) DO NOTHING""",
                     row
                 )
+            # 兼容已有数据：为通用/汇报模板补全 granted_users=['all']
+            cur.execute(
+                """UPDATE templates SET granted_users = '{all}'
+                   WHERE id IN ('ai','bocomm','v2_bocom','v3_bocom','v4_bocom','v5_bocom')
+                     AND (granted_users IS NULL
+                          OR array_length(granted_users, 1) IS NULL
+                          OR granted_users = '{}')"""
+            )
         logger.info(f"Seeded {len(builtins)} built-in templates")
 
     # ─── 模板目录 CRUD ─────────────────────────────────
@@ -233,14 +241,18 @@ class TemplateStore:
             return False
 
     def get_accessible_templates(self, login_name: str) -> List[Dict]:
-        """获取用户可访问的平台模板（公共模板区展示）"""
+        """获取用户可访问的平台模板（公共模板区展示）
+
+        规则：granted_users 为空/Null 表示不开放；
+              'all' 表示全员可见；
+              包含 login_name 表示该用户被授权可见。
+        """
         try:
             with self._get_cursor() as cur:
                 cur.execute(
                     """SELECT * FROM templates
                        WHERE public = TRUE
-                         AND (array_length(granted_users, 1) IS NULL
-                              OR 'all' = ANY(granted_users)
+                         AND ('all' = ANY(granted_users)
                               OR %s = ANY(granted_users))
                        ORDER BY created_at ASC""",
                     (login_name,)
