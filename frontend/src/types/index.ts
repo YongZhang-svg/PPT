@@ -91,7 +91,6 @@ export interface TaskStatusResponse {
 export interface TemplateInfo {
   key: string
   name: string
-  tag: string
   public?: boolean
 }
 

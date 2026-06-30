@@ -18,32 +18,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/templates", tags=["templates"])
 
 
-class GrantPermissionRequest(BaseModel):
-    """授予模板权限请求"""
-    login_name: str
-    template_key: str
-
-
-class RevokePermissionRequest(BaseModel):
-    """撤销模板权限请求"""
-    login_name: str
-    template_key: str
-
-
 class CreateTemplateRequest(BaseModel):
     """创建公共模板请求（管理员用）"""
     id: str
     name: str
-    tag: str = ""
-    public: bool = True
     file_url: str = ""
 
 
 class UpdateTemplateRequest(BaseModel):
     """更新公共模板请求（管理员用）"""
     name: Optional[str] = None
-    tag: Optional[str] = None
-    public: Optional[bool] = None
     file_url: Optional[str] = None
     granted_users: Optional[list[str]] = None
 
@@ -68,8 +52,6 @@ async def get_templates(login_name: str = Query("", description="用户标识"))
         templates.append({
             "key": t["id"],
             "name": t["name"],
-            "tag": t["tag"],
-            "public": t["public"],
         })
 
     return {"templates": templates}
@@ -84,8 +66,6 @@ async def create_template(req: CreateTemplateRequest):
     record = template_store.create_template(
         template_id=req.id,
         name=req.name,
-        tag=req.tag,
-        public=req.public,
         file_url=req.file_url,
     )
     if not record:
@@ -174,6 +154,24 @@ async def upload_template(
     return {"success": True, "template": record}
 
 
+@router.delete("/permissions")
+async def revoke_permission(
+    login_name: str = Query(..., description="用户标识"),
+    template_key: str = Query(..., description="模板 key"),
+):
+    """撤销用户模板访问权限"""
+    # 从 DB 校验模板存在
+    info = template_store.get_template(template_key)
+    if not info:
+        raise HTTPException(400, f"模板 '{template_key}' 不存在")
+
+    ok = template_store.revoke_template_permission(login_name, template_key)
+    if ok:
+        logger.info(f"Revoked template '{template_key}' from user '{login_name}'")
+        return {"success": True, "message": f"已撤销用户 {login_name} 的模板 {template_key} 权限"}
+    return {"success": False, "message": "权限不存在或操作失败"}
+
+
 @router.delete("/{template_id}")
 async def delete_my_template(
     template_id: str,
@@ -219,30 +217,19 @@ async def get_user_permissions(login_name: str):
 
 
 @router.post("/permissions")
-async def grant_permission(req: GrantPermissionRequest):
+async def grant_permission(
+    login_name: str = Query(..., description="用户标识"),
+    template_key: str = Query(..., description="模板 key"),
+):
     """授予用户模板访问权限"""
     # 从 DB 校验模板存在
-    info = template_store.get_template(req.template_key)
+    info = template_store.get_template(template_key)
     if not info:
-        raise HTTPException(400, f"模板 '{req.template_key}' 不存在")
+        raise HTTPException(400, f"模板 '{template_key}' 不存在")
 
-    ok = template_store.grant_template_permission(req.login_name, req.template_key)
+    ok = template_store.grant_template_permission(login_name, template_key)
     if ok:
-        logger.info(f"Granted template '{req.template_key}' to user '{req.login_name}'")
-        return {"success": True, "message": f"已为用户 {req.login_name} 授予模板 {req.template_key}"}
+        logger.info(f"Granted template '{template_key}' to user '{login_name}'")
+        return {"success": True, "message": f"已为用户 {login_name} 授予模板 {template_key}"}
     return {"success": False, "message": "权限已存在或操作失败"}
 
-
-@router.delete("/permissions")
-async def revoke_permission(req: RevokePermissionRequest):
-    """撤销用户模板访问权限"""
-    # 从 DB 校验模板存在
-    info = template_store.get_template(req.template_key)
-    if not info:
-        raise HTTPException(400, f"模板 '{req.template_key}' 不存在")
-
-    ok = template_store.revoke_template_permission(req.login_name, req.template_key)
-    if ok:
-        logger.info(f"Revoked template '{req.template_key}' from user '{req.login_name}'")
-        return {"success": True, "message": f"已撤销用户 {req.login_name} 的模板 {req.template_key} 权限"}
-    return {"success": False, "message": "权限不存在或操作失败"}

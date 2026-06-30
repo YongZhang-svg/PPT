@@ -7,7 +7,7 @@ services:
       - POSTGRES_PASSWORD=ppt123
       - POSTGRES_DB=ppt_agent
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - ./data/pg_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     restart: unless-stopped
@@ -26,7 +26,7 @@ services:
       - MINIO_ROOT_USER=minioadmin
       - MINIO_ROOT_PASSWORD=minioadmin123
     volumes:
-      - minio_data:/data
+      - ./data/minio_data:/data
     ports:
       - "9000:9000"    # S3 API
       - "9001:9001"    # Web Console
@@ -93,6 +93,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  pg_data:
   ppt_projects:
-  minio_data:

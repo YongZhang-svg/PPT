@@ -224,16 +224,21 @@
             template: 'ai',
         })
         // 标签配置
-    const subTabs = [{
-        key: 'all',
-        name: '全部'
-    }, {
-        key: 'party',
-        name: '党建'
-    }, {
-        key: 'bocomm',
-        name: '汇报'
-    }]
+    const subTabs = computed(() => {
+        const tabs: { key: string; name: string }[] = [{
+            key: 'all',
+            name: '全部'
+        }]
+        if (accessibleTemplateKeys.value.has('party')) {
+            tabs.push({ key: 'party', name: '党建' })
+        }
+        // 只要有任何汇报模板（key 含 bocom）就显示汇报标签
+        const hasBocomm = [...accessibleTemplateKeys.value].some(k => k.includes('bocom'))
+        if (hasBocomm) {
+            tabs.push({ key: 'bocomm', name: '汇报' })
+        }
+        return tabs
+    })
     const activeSubTab = ref('all')
     const activeMainTab = ref('public')
 
@@ -291,16 +296,29 @@
         pptPages: [bocomm1, bocomm2,bocomm3,bocomm4]
     }])
 
-    // 所有模板均已由服务端按用户权限过滤，按 key 筛选
+    // 服务端按权限过滤后返回的可用模板 key 集合
+    const accessibleTemplateKeys = computed<Set<string>>(() => {
+        const keys = new Set<string>()
+        for (const t of chatStore.templates) {
+            if (t.key) keys.add(t.key)
+        }
+        return keys
+    })
+
+    // 过滤：子标签筛选 + 权限过滤
     const filteredTemplates = computed(() => {
-        if (activeSubTab.value === 'all') return templateList.value
+        let list = templateList.value
+        // 先按子标签筛选
         if (activeSubTab.value === 'party') {
-            return templateList.value.filter(item => item.key === 'party')
+            list = list.filter(item => item.key === 'party')
+        } else if (activeSubTab.value === 'bocomm') {
+            list = list.filter(item => item.key && item.key.includes('bocom'))
         }
-        if (activeSubTab.value === 'bocomm') {
-            return templateList.value.filter(item => item.key && item.key.includes('bocom'))
+        // 再按权限过滤（仅保留服务端允许的模板）
+        if (accessibleTemplateKeys.value.size > 0) {
+            list = list.filter(item => item.key && accessibleTemplateKeys.value.has(item.key))
         }
-        return []
+        return list
     })
 
     // 切换子标签

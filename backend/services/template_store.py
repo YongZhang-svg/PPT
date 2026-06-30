@@ -80,12 +80,11 @@ class TemplateStore:
         """初始化模板相关表结构"""
         with self._get_cursor() as cur:
             # 公共模板目录表（平台内置模板，granted_users 控制权限）
+            # 所有记录均为公共模板，无需 public 字段；tag 由前端硬编码管理
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS templates (
                     id            TEXT PRIMARY KEY,
                     name          TEXT NOT NULL,
-                    tag           TEXT DEFAULT '',
-                    public        BOOLEAN DEFAULT TRUE,
                     file_url      TEXT DEFAULT '',
                     granted_users TEXT[] DEFAULT '{}',
                     created_at    DOUBLE PRECISION NOT NULL,
@@ -93,8 +92,9 @@ class TemplateStore:
                 );
             """)
             # 兼容已有数据库：补充列和索引
-            cur.execute("ALTER TABLE templates ADD COLUMN IF NOT EXISTS tag TEXT DEFAULT ''")
             cur.execute("ALTER TABLE templates ADD COLUMN IF NOT EXISTS granted_users TEXT[] DEFAULT '{}'")
+            cur.execute("ALTER TABLE templates DROP COLUMN IF EXISTS tag")
+            cur.execute("ALTER TABLE templates DROP COLUMN IF EXISTS public")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_templates_granted ON templates USING GIN (granted_users)")
             cur.execute("DROP TABLE IF EXISTS template_permissions")
 
@@ -123,19 +123,19 @@ class TemplateStore:
         import time
         now = time.time()
         builtins = [
-            ("ai",       "智能通用",     "通用", True,  ["all"], now, now),
-            ("bocomm",   "交通银行模板", "汇报", True,  ["all"], now, now),
-            ("v2_bocom", "银行营销宣讲", "汇报", True,  ["all"], now, now),
-            ("v3_bocom", "银行内部培训", "汇报", True,  ["all"], now, now),
-            ("v4_bocom", "银行项目方案", "汇报", True,  ["all"], now, now),
-            ("v5_bocom", "银行数据经营", "汇报", True,  ["all"], now, now),
-            ("party",    "党建",         "党建", True,  [],    now, now),
+            ("ai",       "智能通用",     ["all"], now, now),
+            ("bocomm",   "交通银行模板", ["all"], now, now),
+            ("v2_bocom", "银行营销宣讲", ["all"], now, now),
+            ("v3_bocom", "银行内部培训", ["all"], now, now),
+            ("v4_bocom", "银行项目方案", ["all"], now, now),
+            ("v5_bocom", "银行数据经营", ["all"], now, now),
+            ("party",    "党建",         [],    now, now),
         ]
         with self._get_cursor() as cur:
             for row in builtins:
                 cur.execute(
-                    """INSERT INTO templates (id, name, tag, public, granted_users, created_at, updated_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """INSERT INTO templates (id, name, granted_users, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s)
                        ON CONFLICT (id) DO NOTHING""",
                     row
                 )
@@ -164,8 +164,8 @@ class TemplateStore:
             row = cur.fetchone()
             return dict(row) if row else None
 
-    def create_template(self, template_id: str, name: str, tag: str = "",
-                         public: bool = True, file_url: str = "") -> Optional[Dict]:
+    def create_template(self, template_id: str, name: str,
+                         file_url: str = "") -> Optional[Dict]:
         """创建公共模板（管理员用）"""
         import time
         now = time.time()
@@ -173,10 +173,10 @@ class TemplateStore:
             with self._get_cursor() as cur:
                 cur.execute(
                     """INSERT INTO templates
-                       (id, name, tag, public, file_url, created_at, updated_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)
+                       (id, name, file_url, created_at, updated_at)
+                       VALUES (%s, %s, %s, %s, %s)
                        RETURNING *""",
-                    (template_id, name, tag, public, file_url, now, now)
+                    (template_id, name, file_url, now, now)
                 )
                 row = cur.fetchone()
                 return dict(row) if row else None
@@ -241,7 +241,7 @@ class TemplateStore:
             return False
 
     def get_accessible_templates(self, login_name: str) -> List[Dict]:
-        """获取用户可访问的平台模板（公共模板区展示）
+        """获取用户可访问的公共模板
 
         规则：granted_users 为空/Null 表示不开放；
               'all' 表示全员可见；
@@ -251,9 +251,8 @@ class TemplateStore:
             with self._get_cursor() as cur:
                 cur.execute(
                     """SELECT * FROM templates
-                       WHERE public = TRUE
-                         AND ('all' = ANY(granted_users)
-                              OR %s = ANY(granted_users))
+                       WHERE 'all' = ANY(granted_users)
+                          OR %s = ANY(granted_users)
                        ORDER BY created_at ASC""",
                     (login_name,)
                 )

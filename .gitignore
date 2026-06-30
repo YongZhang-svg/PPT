@@ -222,3 +222,5 @@ frontend/node_modules
 .openharness/data/sessions
 *.tar.gz
 *.tar
+
+data/
