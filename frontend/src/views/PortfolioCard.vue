@@ -2,8 +2,20 @@
   <div class="portfolio-container">
     <!-- 顶部标签栏 -->
     <div class="fixed-tab-wrapper">
-      <div class="public-tab">我的作品</div>
-      <div class="sub-tab-outer">
+      <div class="main-tab-group">
+        <div
+          class="main-tab"
+          :class="{ active: activeMainTab === 'portfolio' }"
+          @click="switchMainTab('portfolio')"
+        >我的作品</div>
+        <div
+          class="main-tab"
+          :class="{ active: activeMainTab === 'template' }"
+          @click="switchMainTab('template')"
+        >我的模板</div>
+      </div>
+      <!-- 我的作品 - 子标签 -->
+      <div v-if="activeMainTab === 'portfolio'" class="sub-tab-outer">
         <div class="sub-tab-group">
           <div
             v-for="tab in subTabs"
@@ -23,116 +35,141 @@
       <div class="empty-tip">加载中...</div>
     </div>
 
-    <!-- 任务列表 -->
-    <div v-else class="scrollable-wrapper">
-     <div v-if="tasks.length === 0" class="empty-tip">
-        暂无历史作品，快去生成PPT吧！
-      </div>
-      <div v-else-if="filteredTasks.length === 0" class="empty-tip">
-        该状态下暂无作品
-      </div>
-      <div v-else class="task-list">
-        <div
-          v-for="task in pagedTasks"
-          :key="task.task_id"
-          class="task-row"
-        >
-          <!-- 左侧：预览缩略图 -->
+    <!-- 我的作品 - 任务列表 -->
+    <template v-else-if="activeMainTab === 'portfolio'">
+      <div class="scrollable-wrapper">
+       <div v-if="tasks.length === 0" class="empty-tip">
+          暂无历史作品，快去生成PPT吧！
+        </div>
+        <div v-else-if="filteredTasks.length === 0" class="empty-tip">
+          该状态下暂无作品
+        </div>
+        <div v-else class="task-list">
           <div
-            class="task-thumb"
-            @click="openPreview(task)"
-            title="点击预览"
+            v-for="task in pagedTasks"
+            :key="task.task_id"
+            class="task-row"
           >
-            <img
-              v-if="task.svg_urls && task.svg_urls.length > 0"
-              :src="task.svg_urls[0].url"
-              alt="封面"
-              @error="onCoverError($event)"
-            />
-            <div v-else class="thumb-placeholder">
-              {{ task.status === 'completed' ? 'PPT' : '···' }}
+            <!-- 左侧：预览缩略图 -->
+            <div
+              class="task-thumb"
+              @click="openPreview(task)"
+              title="点击预览"
+            >
+              <img
+                v-if="task.svg_urls && task.svg_urls.length > 0"
+                :src="task.svg_urls[0].url"
+                alt="封面"
+                @error="onCoverError($event)"
+              />
+              <div v-else class="thumb-placeholder">
+                {{ task.status === 'completed' ? 'PPT' : '···' }}
+              </div>
             </div>
-          </div>
 
-          <!-- 中间：提示词 + 日期 -->
-          <div class="task-info">
-            <div class="task-prompt" :title="task.prompt">{{ task.prompt || '未命名作品' }}</div>
-            <div class="task-meta">
-              <span class="task-date">{{ formatTime(task.created_at) }}</span>
-              <span v-if="task.page_count" class="task-pages">{{ task.page_count }}页</span>
+            <!-- 中间：提示词 + 日期 -->
+            <div class="task-info">
+              <div class="task-prompt" :title="task.prompt">{{ task.prompt || '未命名作品' }}</div>
+              <div class="task-meta">
+                <span class="task-date">{{ formatTime(task.created_at) }}</span>
+                <span v-if="task.page_count" class="task-pages">{{ task.page_count }}页</span>
+              </div>
             </div>
-          </div>
 
-          <!-- 右侧：操作按钮 -->
-          <div class="task-actions">
-            <!-- 已完成：下载 + 删除 -->
-            <template v-if="task.status === 'completed'">
-              <button v-if="task.file_url" class="action-btn download-btn" @click="handleDownload(task)" title="下载PPT">
-                <img :src="downloadIcon" alt="下载" class="action-icon" />
-              </button>
-              <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
-                <img :src="deleteIcon" alt="删除" class="action-icon" />
-              </button>
-            </template>
+            <!-- 右侧：操作按钮 -->
+            <div class="task-actions">
+              <!-- 已完成：下载 + 删除 -->
+              <template v-if="task.status === 'completed'">
+                <button v-if="task.file_url" class="action-btn download-btn" @click="handleDownload(task)" title="下载PPT">
+                  <img :src="downloadIcon" alt="下载" class="action-icon" />
+                </button>
+                <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
+                  <img :src="deleteIcon" alt="删除" class="action-icon" />
+                </button>
+              </template>
 
-            <!-- 运行中：生成中 + 查看进度 + 取消任务 -->
-            <template v-else-if="task.status === 'running'">
-              <span class="status-badge running" title="生成中">生成中</span>
-              <button class="action-btn view-btn" @click="viewProgress(task)" title="查看进度">
-                <span class="view-text">查看进度</span>
-              </button>
-              <button class="action-btn cancel-run-btn" @click="handleCancelTask(task)" title="取消任务">
-                <img :src="cancelIcon" alt="取消" class="action-icon" />
-              </button>
-            </template>
+              <!-- 运行中：生成中 + 查看进度 + 取消任务 -->
+              <template v-else-if="task.status === 'running'">
+                <span class="status-badge running" title="生成中">生成中</span>
+                <button class="action-btn view-btn" @click="viewProgress(task)" title="查看进度">
+                  <span class="view-text">查看进度</span>
+                </button>
+                <button class="action-btn cancel-run-btn" @click="handleCancelTask(task)" title="取消任务">
+                  <img :src="cancelIcon" alt="取消" class="action-icon" />
+                </button>
+              </template>
 
-            <!-- 失败：失败标签 + 删除 -->
-            <template v-else-if="task.status === 'failed'">
-              <span class="status-badge failed" title="生成失败">失败</span>
-              <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
-                <img :src="deleteIcon" alt="删除" class="action-icon" />
-              </button>
-            </template>
+              <!-- 排队中：显示排队标签 + 查看进度 + 取消任务 -->
+              <template v-else-if="task.status === 'pending'">
+                <span class="status-badge pending" title="排队中">排队中</span>
+                <button class="action-btn view-btn" @click="viewProgress(task)" title="查看进度">
+                  <span class="view-text">查看进度</span>
+                </button>
+                <button class="action-btn cancel-run-btn" @click="handleCancelTask(task)" title="取消排队">
+                  <img :src="cancelIcon" alt="取消" class="action-icon" />
+                </button>
+              </template>
 
-            <!-- 已取消 -->
-            <template v-else-if="task.status === 'cancelled'">
-              <span class="status-badge cancelled" title="已取消">已取消</span>
-            </template>
+              <!-- 失败：失败标签 + 删除 -->
+              <template v-else-if="task.status === 'failed'">
+                <span class="status-badge failed" title="生成失败">失败</span>
+                <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
+                  <img :src="deleteIcon" alt="删除" class="action-icon" />
+                </button>
+              </template>
 
-            <!-- 其他状态 -->
-            <template v-else>
-              <span class="status-badge pending">{{ task.status }}</span>
-            </template>
+              <!-- 已取消 -->
+              <template v-else-if="task.status === 'cancelled'">
+                <span class="status-badge cancelled" title="已取消">已取消</span>
+                <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
+                  <img :src="deleteIcon" alt="删除" class="action-icon" />
+                </button>
+              </template>
+
+              <!-- 其他状态 -->
+              <template v-else>
+                <span class="status-badge pending">{{ task.status }}</span>
+              </template>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="task-count">共{{ filteredTasks.length }}个作品</div>
-      <!-- 分页 -->
-      <div v-if="totalPages > 1" class="pagination">
-        <button
-          class="page-btn"
-          :disabled="currentPage <= 1"
-          @click="goPage(currentPage - 1)"
-        >‹</button>
-        <template v-for="p in totalPages" :key="p">
+        <div class="task-count">共{{ filteredTasks.length }}个作品</div>
+        <!-- 分页 -->
+        <div v-if="totalPages > 1" class="pagination">
           <button
-            v-if="p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1"
             class="page-btn"
-            :class="{ active: p === currentPage }"
-            @click="goPage(p)"
-          >{{ p }}</button>
-          <span
-            v-else-if="p === currentPage - 2 || p === currentPage + 2"
-            class="page-ellipsis"
-          >…</span>
-        </template>
-        <button
-          class="page-btn"
-          :disabled="currentPage >= totalPages"
-          @click="goPage(currentPage + 1)"
-        >›</button>
+            :disabled="currentPage <= 1"
+            @click="goPage(currentPage - 1)"
+          >‹</button>
+          <template v-for="p in totalPages" :key="p">
+            <button
+              v-if="p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1"
+              class="page-btn"
+              :class="{ active: p === currentPage }"
+              @click="goPage(p)"
+            >{{ p }}</button>
+            <span
+              v-else-if="p === currentPage - 2 || p === currentPage + 2"
+              class="page-ellipsis"
+            >…</span>
+          </template>
+          <button
+            class="page-btn"
+            :disabled="currentPage >= totalPages"
+            @click="goPage(currentPage + 1)"
+          >›</button>
+        </div>
       </div>
-    </div>
+    </template>
+
+    <!-- 我的模板 -->
+    <template v-else-if="activeMainTab === 'template'">
+      <div class="scrollable-wrapper">
+        <div class="empty-tip">
+          暂无个人模板，等待开放上传模板功能
+        </div>
+      </div>
+    </template>
 
     <!-- PPT预览弹窗 -->
     <teleport to="body">
@@ -203,6 +240,12 @@ import cancelIcon from '@/assets/icons/暂停.png'
 const chatStore = useChatStore()
 const emit = defineEmits<{ (e: 'navigate', page: string): void }>()
 
+// 主 Tab 切换
+const activeMainTab = ref<'portfolio' | 'template'>('portfolio')
+function switchMainTab(tab: 'portfolio' | 'template') {
+  activeMainTab.value = tab
+}
+
 // 查看进度：跳转到生成页面并连接WS恢复任务
 function viewProgress(task: UserHistoryItem) {
   chatStore.setCurrentTask(task.task_id, task.model || 'GLM-5.1')
@@ -230,7 +273,7 @@ async function handleCancelTask(task: UserHistoryItem) {
 const subTabs = [
   { key: 'all', name: '全部' },
   { key: 'completed', name: '已完成' },
-  { key: 'running', name: '生成中' },
+  { key: 'running', name: '生成中/排队中' },
   { key: 'failed', name: '失败' },
 ]
 const activeSubTab = ref('all')
@@ -247,7 +290,7 @@ const currentPage = ref(1)
 const filteredTasks = computed(() => {
   if (activeSubTab.value === 'all') return tasks.value
   if (activeSubTab.value === 'completed') return tasks.value.filter(t => t.status === 'completed')
-  if (activeSubTab.value === 'running') return tasks.value.filter(t => t.status === 'running')
+  if (activeSubTab.value === 'running') return tasks.value.filter(t => t.status === 'running' || t.status === 'pending')
   // failed tab: failed + cancelled
   return tasks.value.filter(t => t.status === 'failed' || t.status === 'cancelled')
 })
@@ -436,38 +479,69 @@ function switchSubTab(key: string) {
   padding-bottom: 5px;
 }
 
-.public-tab {
-  padding: 8px 20px;
-  background: #409eff;
-  color: #fff;
-  border-radius: 4px;
-  font-size: 14px;
-  font-weight: 500;
-  display: inline-block;
+.main-tab-group {
+  display: flex;
+  gap: 8px;
   margin-bottom: 15px;
+}
+
+.main-tab {
+  background: #f5f7fa;
+  color: #666;
+  border-radius: 18px;
+  font-size: 16px;
+  font-weight: 500;
+  width: 80px;
+  height: 40px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.main-tab.active {
+  background: #EDECFC;
+  color: #8783F7;
+}
+
+.main-tab:hover:not(.active) {
+  background: #eef1f5;
 }
 
 .sub-tab-outer {
   width: 100%;
-  border-bottom: 1px solid #eee;
+  border-bottom: 2px solid #DFDDDD;
+  padding-bottom: 5px;
 }
 
 .sub-tab-group {
   display: flex;
-  gap: 4px;
+  gap: 40px;
 }
 
 .sub-tab {
-  padding: 6px 16px;
-  font-size: 14px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 18px;
+  background: #f5f7fa;
   cursor: pointer;
-  border-radius: 20px;
-  line-height: normal;
+  transition: all 0.2s;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 16px;
+  color: #333;
+  white-space: nowrap;
 }
 
 .sub-tab.active {
-  background: #409eff;
-  color: #fff;
+  background: #EDECFC;
+  color: #8783F7;
+}
+
+.sub-tab:hover:not(.active) {
+  background: #eef1f5;
 }
 
 /* 可滚动列表区域 */

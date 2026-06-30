@@ -35,12 +35,11 @@ function buildModelQuery(model: string = 'GLM-5.1'): string {
 }
 
 /**
- * 获取模板列表（后端暂无此接口，返回默认模板）
+ * 获取模板列表，根据用户登录名返回有权限的模板
  */
-export async function getTemplates(): Promise<TemplateListResponse> {
-  return {
-    templates: ['ai', 'bocomm', 'party']
-  }
+export async function getTemplates(loginName?: string): Promise<TemplateListResponse> {
+  const params = loginName ? `?login_name=${encodeURIComponent(loginName)}` : ''
+  return api.get(`/templates${params}`)
 }
 
 /**

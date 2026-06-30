@@ -295,11 +295,16 @@
         text.value = '个人空间'
     }
 
-    // 应用挂载时，静默检测运行中任务
+    // 应用挂载时，静默检测运行中任务和排队任务
     onMounted(async () => {
         const resumed = await chatStore.tryResumeTask()
         if (resumed) {
             console.log('Found pending task, resume banner shown on home page')
+        }
+        // 尝试恢复排队任务
+        const queueResumed = chatStore.tryResumeQueue()
+        if (queueResumed) {
+            console.log('Found queued task, resuming queue WebSocket')
         }
         // 同步首页任务计数：检查每个 runningTask 的真实后端状态
         syncRunningCount()
