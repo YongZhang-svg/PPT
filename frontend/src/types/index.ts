@@ -88,8 +88,15 @@ export interface TaskStatusResponse {
   svg_urls?: Array<{page: number; filename: string; url: string}> | null
 }
 
+export interface TemplateInfo {
+  key: string
+  name: string
+  tag: string
+  public?: boolean
+}
+
 export interface TemplateListResponse {
-  templates: string[]
+  templates: TemplateInfo[]
 }
 
 export interface UserHistoryItem {
@@ -106,7 +113,7 @@ export interface UserHistoryItem {
 }
 
 export interface UserHistoryResponse {
-  user_id: string
+  login_name: string
   total: number
   limit: number
   offset: number

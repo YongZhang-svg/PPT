@@ -275,34 +275,30 @@
         }
     }, { deep: true })
  
-    // 👇 修复核心：确保templateList里的tag字段和筛选的key完全匹配
     const templateList = ref([{
         name: '树立和践行正确政绩观',
-        tag: '党建', // 必须和subTabs里的key（party对应的name）一致
+        tag: '党建',
         key: 'party',
         pageNum: 3,
         createTime: '2026-05-07',
-        pptPages: [party1, party2, party3] // 确保这些图片变量都正确导入
+        pptPages: [party1, party2, party3]
     }, {
         name: '科技赋能年中汇报',
-        tag: '汇报', // 必须和subTabs里的key（bocomm对应的name）一致
+        tag: '汇报',
         key: 'bocomm',
         pageNum: 4,
         createTime: '2026-05-07',
         pptPages: [bocomm1, bocomm2,bocomm3,bocomm4]
     }])
 
-    // 👇 修复筛选逻辑：精准匹配tag字段
+    // 所有模板均已由服务端按用户权限过滤，按 key 筛选
     const filteredTemplates = computed(() => {
-        // 全部标签：返回所有模板
         if (activeSubTab.value === 'all') return templateList.value
-            // 党建标签：筛选tag为"党建"的模板
         if (activeSubTab.value === 'party') {
-            return templateList.value.filter(item => item.tag === '党建')
+            return templateList.value.filter(item => item.key === 'party')
         }
-        // 汇报标签：筛选tag为"汇报"的模板
         if (activeSubTab.value === 'bocomm') {
-            return templateList.value.filter(item => item.tag === '汇报')
+            return templateList.value.filter(item => item.key && item.key.includes('bocom'))
         }
         return []
     })
@@ -370,6 +366,9 @@
             emit('isChatOpenChange', newVal) // 触发事件，传递新值
     }
     )
+onMounted(() => {
+    chatStore.loadTemplates()
+  })
 </script>
 
 <style scoped>
