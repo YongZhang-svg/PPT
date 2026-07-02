@@ -360,8 +360,8 @@ async function loadUserUsage() {
   if (!loginName) return
   try {
     userUsage.value = await getMonthlyCompletedCount(loginName)
-  } catch {
-    // 加载失败不阻塞
+  } catch (e) {
+    console.error('Failed to load user usage:', e)
   }
 }
 
@@ -634,14 +634,9 @@ function switchSubTab(key: string) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
-  margin: 10px 0 0;
-  background: #f8f9ff;
-  border: 1px solid #e8e8ff;
-  border-radius: 8px;
+  padding: 6px 0;
   font-size: 14px;
   color: #555;
-  flex-shrink: 0;
 }
 
 .quota-item b {

@@ -48,6 +48,7 @@
                     class="template-card"
                     @mouseenter="hoveredCardIndex = index"
                     @mouseleave="hoveredCardIndex = -1"
+                    @click.stop="useTemplateCard(template)"
                 >
                     <div class="template-cover">
                     <!-- 封面取PPT第一页图片 -->
@@ -59,15 +60,18 @@
                         @click.stop="openPptPreview(template)"
                     ><svg t="1778050713479" class="preview-icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5613" width="200" height="200">
                         <path d="M512 731.428571c162.377143 0 289.938286-64 386.194286-161.206857l2.486857-2.486857c30.939429-31.158857 42.130286-43.739429 48.64-55.222857-6.436571-12.214857-18.139429-25.526857-44.982857-52.662857l-6.070857-6.070857C802.157714 356.790857 674.084571 292.571429 512 292.571429c-160.914286 0-290.377143 64.658286-387.145143 161.426285C86.454857 492.397714 73.142857 510.171429 73.142857 512c0 1.828571 13.312 19.602286 51.712 58.002286C222.354286 667.428571 350.134857 731.428571 512 731.428571z m0 73.142858c-220.16 0-365.714286-109.714286-438.857143-182.857143C36.571429 585.142857 0 548.571429 0 512s36.571429-73.142857 73.142857-109.714286C146.285714 329.142857 293.156571 219.428571 512 219.428571c220.452571 0 365.714286 109.714286 438.125714 182.857143 35.84 36.059429 73.874286 73.142857 73.874286 109.714286s-37.302857 72.923429-73.874286 109.714286C877.714286 694.857143 732.891429 804.571429 512 804.571429z m0-219.428572a73.142857 73.142857 0 1 0 0-146.285714 73.142857 73.142857 0 0 0 0 146.285714z m0 73.142857a146.285714 146.285714 0 1 1 0-292.571428 146.285714 146.285714 0 0 1 0 292.571428z" fill="#8C8E90" p-id="5614"></path></svg>
-                   
+                                    
                         预览
                     </div>
                     </div>
                     <div class="template-name">{{ template.name }}</div>
-                    <div class="template-tag">{{ template.tag }}</div>
+                    <div class="tag-row">
+                        <span class="template-tag">{{ template.tag }}</span>
+                        <span class="use-template-btn" @click.stop="useTemplateCard(template)">使用此模板</span>
+                    </div>
                     <div class="template-info">
                     <span><img :src="pageNumIcon" alt="页数" class="template-icon" />{{ template.pageNum }}页</span>
-                    <span><img :src="portfolioIcon" alt="个人空间" class="template-icon" />{{ template.createTime }}</span>
+                    <span>{{ template.createTime }}</span>
                     </div>
                 </div>
                 </div>
@@ -146,11 +150,15 @@
             <!-- 左右分栏 -->
             <div class="main-content">
             <div class="left-panel">
+                <div class="template-header" v-if="selectedTemplateName">
+                    <span class="template-header-label">当前模板：</span>
+                    <span class="template-header-name">{{ selectedTemplateName }}</span>
+                </div>
                 <div class="chat-area">
                 <ChatMessages />
                 </div>
                 <div class="input-area">
-                <ChatInput ref="chatInputRef2"/>
+                <ChatInput ref="chatInputRef2" @ready="onChildReady"/>
                 </div>
             </div>
     
@@ -197,7 +205,6 @@
     import bocomm3 from '@/assets/ppt/bocomm3.jpg'
     import bocomm4 from '@/assets/ppt/bocomm4.jpg'
     import pageNumIcon from '@/assets/icons/模板页数.png'
-    import portfolioIcon from '@/assets/icons/个人空间.png'
     const chatStore = useChatStore()
     const {
         slidePreviews,
@@ -272,6 +279,7 @@
     }
     const currTemplate = ref<Template>({}) // 当前预览的模板
     const currPage = ref(0) // 当前预览页码
+    const selectedTemplateName = ref('') // 已选择的模板名称
  
     // 修复:监听messages变化,当清空聊天时重置isChatOpen
     watch(messages, (newMessages) => {
@@ -329,9 +337,11 @@
         
     const onChildReady =() =>{
         console.log("settings.value.template",settings.value.template,childRef.value)
-        if(childRef.value){
-            console.log("settings.value.template",settings.value.template)
-            childRef.value.updateTemplate(settings.value.template);
+        if(chatInputRef1.value){
+            chatInputRef1.value.updateTemplate(settings.value.template);
+        }
+        if(chatInputRef2.value){
+            chatInputRef2.value.updateTemplate(settings.value.template);
         }
     }
     // 打开PPT预览弹窗
@@ -367,15 +377,21 @@
         console.log("currTemplate.value.key", currTemplate.value.key)
         isChatOpen.value = true
         settings.value.template = currTemplate.value.key ?? '';
-        // childRef.value.updateTemplate( settings.value.template ),
-
-        // await chatStore.sendMessage("", [], settings.value, true); // true表示使用模板
-
+        selectedTemplateName.value = currTemplate.value.name || ''
+        emit('templateSelected', currTemplate.value.name || '')
         closeModal() // 可选：使用后关闭弹窗
     }
 
+    // 直接使用模板（从卡片点击）
+    const useTemplateCard = (template: Template) => {
+        isChatOpen.value = true
+        settings.value.template = template.key ?? ''
+        selectedTemplateName.value = template.name || ''
+        emit('templateSelected', template.name || '')
+    }
+
       // 1. 定义要触发的事件
-    const emit = defineEmits(['isChatOpenChange'])
+    const emit = defineEmits(['isChatOpenChange', 'templateSelected'])
 
     // 2. 监听子组件值变化，主动通知父组件
     watch(
@@ -386,6 +402,9 @@
     )
 onMounted(() => {
     chatStore.loadTemplates()
+    // 每次进入页面时重置模型和页数选择
+    chatStore.currentModel = 'GLM-5.1'
+    chatStore.numPages = 'auto'
   })
 </script>
 
@@ -526,6 +545,7 @@ onMounted(() => {
     
     .template-card:hover {
         box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+        cursor: pointer;
     }
     
     .template-cover {
@@ -577,13 +597,32 @@ onMounted(() => {
     
     .template-tag {
         font-size: 12px;
-        /* color: #999; */
-        margin-bottom: 8px;
         background: #f5f5f5;
         display: inline-block;
-        padding: 2px 8px;
-        border-radius: 8px;
         padding: 3px 20px;
+        border-radius: 8px;
+    }
+    
+    /* 标签与使用此模板按钮行 */
+    .tag-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+    }
+    
+    /* 使用此模板按钮 */
+    .use-template-btn {
+        background: #0067de;
+        color: #fff;
+        font-size: 12px;
+        padding: 4px 12px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .use-template-btn:hover {
+        background: #0056b3;
     }
     
     .template-name {
@@ -624,6 +663,26 @@ onMounted(() => {
         font-size: 14px;
         color: #666;
         padding-bottom: 10px;
+    }
+    
+    /* 模板头部栏 */
+    .template-header {
+        padding: 10px 16px;
+        background: #fff;
+        border-bottom: 1px solid #e8e8e8;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .template-header-label {
+        color: #666;
+        font-size: 14px;
+    }
+    .template-header-name {
+        color: #0067de;
+        font-weight: 600;
+        font-size: 14px;
     }
     /* 滚动条样式 */
     
