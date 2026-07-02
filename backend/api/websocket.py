@@ -124,7 +124,8 @@ async def _handle_resume(task_id: str):
 async def _handle_get_log(task_id: str):
     """读取并发送任务的历史日志文件内容"""
     import os
-    log_dir = "/home/zhenggong/ppt_agent/logs"
+    from ..core.config import settings
+    log_dir = str(settings.LOG_DIR)
     log_file = os.path.join(log_dir, f"{task_id}.log")
     
     if not os.path.exists(log_file):

@@ -980,10 +980,9 @@ class AgentService:
                                 task_id, project_dir, pptx_path
                             )
 
-                            # 更新任务状态为完成
-                            self.task_store.update_task(
+                            # 更新任务状态为完成并扣减额度
+                            self.task_store.complete_task_and_deduct_quota(
                                 task_id,
-                                status=TaskStatus.COMPLETED,
                                 completed_at=time.time(),
                                 page_count=page_count,
                                 pptx_path=pptx_path,
@@ -1074,10 +1073,9 @@ class AgentService:
                 task_id, project_dir, pptx_path
             )
 
-            # 更新任务状态为完成
-            self.task_store.update_task(
+            # 更新任务状态为完成并扣减额度
+            self.task_store.complete_task_and_deduct_quota(
                 task_id,
-                status=TaskStatus.COMPLETED,
                 completed_at=time.time(),
                 page_count=page_count,
                 pptx_path=pptx_path,

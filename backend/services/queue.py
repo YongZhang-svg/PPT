@@ -180,12 +180,11 @@ class QueueService:
         Args:
             task_id: 任务 ID
         """
-        # 更新任务状态为 completed（如果尚未设置）
+        # 更新任务状态为 completed 并扣减额度
         task = self.task_store.get_task(task_id)
         if task and task.get("status") == "running":
-            self.task_store.update_task(
+            self.task_store.complete_task_and_deduct_quota(
                 task_id,
-                status="completed",
                 message="任务执行完成"
             )
         logger.debug(f"Released task {task_id} resources")

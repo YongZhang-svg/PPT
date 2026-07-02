@@ -211,22 +211,22 @@ class TaskStore:
             cur.execute(sql_str, values)
             updated = cur.rowcount > 0
 
-        # 任务完成 → 扣减用户额度
-        if updated and "status" in kwargs:
-            new_status = kwargs["status"]
-            if hasattr(new_status, "value"):
-                new_status = new_status.value
-            if new_status == "completed":
-                self._deduct_on_completed(task_id)
-
         return updated
 
-    def _deduct_on_completed(self, task_id: str):
-        """任务完成时扣减用户当月剩余额度"""
+    def complete_task_and_deduct_quota(self, task_id: str, **extra_fields):
+        """将任务标记为完成并扣减额度（确保只扣一次）"""
         task = self.get_task(task_id)
-        if task and task.get("login_name"):
+        if not task:
+            return False
+        # 已完成的跳过，防止重复扣减
+        if task.get("status") == "completed":
+            return True
+        extra_fields["status"] = "completed"
+        result = self.update_task(task_id, **extra_fields)
+        if result and task.get("login_name"):
             from .user_store import user_store
             user_store.deduct_remaining(task["login_name"])
+        return result
 
     def list_tasks(self, limit: int = 100) -> List[Dict]:
         """列出所有任务（最新的在前）"""

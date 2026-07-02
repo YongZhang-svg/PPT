@@ -153,7 +153,7 @@ async def create_task(
             prompt=prompt,
             status="failed",
             created_at=time.time(),
-            message=f"您本月已完成{usage['limit']}次PPT生成，已达到月度限额，请下月再试",
+            message=f"您本月已完成{usage['used']}次PPT生成，已达到月度限额，请下月再试",
             queue_position=0,
             page_count=0,
             model=model,

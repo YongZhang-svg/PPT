@@ -81,7 +81,7 @@ export const useChatStore = defineStore('chat', () => {
     try {
       const usage = await getMonthlyCompletedCount(loginName.value || 'shanghai')
       if (usage.remaining <= 0) {
-        ElMessage.error(`您本月已完成${usage.limit}次PPT生成，已达到月度限额，请下月再试`)
+        ElMessage.error(`您本月已完成${usage.used}次PPT生成，已达到月度限额，请下月再试`)
         return
       }
     } catch {
