@@ -68,3 +68,11 @@ class UserHistoryResponse(BaseModel):
     limit: int
     offset: int
     tasks: list
+
+
+class UserQuotaUpdate(BaseModel):
+    """管理员调整用户额度请求体"""
+    monthly_limit: Optional[int] = None
+    remaining_this_month: Optional[int] = None
+    user_name: Optional[str] = None
+    linked_org_name: Optional[str] = None

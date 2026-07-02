@@ -10,11 +10,12 @@ import time
 import urllib.parse
 from pathlib import Path
 from typing import List
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query, Body
 from fastapi.responses import FileResponse
 
-from ..models.task_models import TaskResponse
+from ..models.task_models import TaskResponse, UserQuotaUpdate
 from ..services.task_store import task_store
+from ..services.user_store import user_store
 from ..services.queue import QueueService
 from ..services.prompt import is_valid_ppt_request, build_enhanced_prompt
 from ..services.file import save_uploaded_files
@@ -48,7 +49,7 @@ def _task_to_response(task: dict, queue_position: int = 0) -> TaskResponse:
         project_path=task.get("project_path"),
         page_count=page_count_int,
         error=task.get("error"),
-        queue_position=queue_position,
+        queue_position=queue_position if queue_position else task.get("queue_position", 0),
         message=task.get("message"),
         worker_id=task.get("worker_id"),
         model=task.get("model", "GLM-5.1"),
@@ -133,6 +134,26 @@ async def create_task(
             status="failed",
             created_at=time.time(),
             message=f"您已有{settings.MAX_USER_CONCURRENT}个任务在后台生成中，请等待任务完成或取消后重试",
+            queue_position=0,
+            page_count=0,
+            model=model,
+        )
+    
+    # 检查月度限额
+    usage = user_store.get_user_usage(
+        login_name,
+        user_name=user_name,
+        linked_org_name=linked_org_name,
+    )
+    if usage["remaining"] <= 0:
+        logger.warning(f"User {login_name} has no remaining quota this month")
+        import time
+        return TaskResponse(
+            task_id="",
+            prompt=prompt,
+            status="failed",
+            created_at=time.time(),
+            message=f"您本月已完成{usage['limit']}次PPT生成，已达到月度限额，请下月再试",
             queue_position=0,
             page_count=0,
             model=model,
@@ -297,6 +318,30 @@ async def get_user_running_count(login_name: str):
     """获取用户当前运行中的任务数（pending + running）"""
     count = task_store.count_user_running_tasks(login_name)
     return {"count": count}
+
+
+@router.get("/user/{login_name}/monthly-completed")
+async def get_user_monthly_completed(login_name: str):
+    """获取用户当月用量（已用次数 + 月度限额 + 剩余）"""
+    usage = user_store.get_user_usage(login_name)
+    return usage
+
+
+@router.post("/admin/user/{login_name}/quota")
+async def update_user_quota(login_name: str, body: UserQuotaUpdate = Body(...)):
+    """管理员调整用户信息与月度额度
+    
+    支持只调部分字段，不传则不修改。
+    """
+    user_store.update_user_usage(
+        login_name,
+        monthly_limit=body.monthly_limit,
+        remaining_this_month=body.remaining_this_month,
+        user_name=body.user_name,
+        linked_org_name=body.linked_org_name,
+    )
+    usage = user_store.get_user_usage(login_name)
+    return usage
 
 
 @router.get("/{task_id}/pages")
