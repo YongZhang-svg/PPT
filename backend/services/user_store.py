@@ -116,7 +116,7 @@ class UserStore:
             cur.execute(
                 "SELECT COUNT(*) as cnt FROM tasks "
                 "WHERE login_name = %s AND status = 'completed' "
-                "AND created_at >= date_trunc('month', CURRENT_TIMESTAMP)::double precision",
+                "AND created_at >= EXTRACT(EPOCH FROM date_trunc('month', CURRENT_TIMESTAMP))",
                 (login_name,)
             )
             row = cur.fetchone()
