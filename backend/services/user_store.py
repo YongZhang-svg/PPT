@@ -99,10 +99,23 @@ class UserStore:
                     pass
         logger.info("UserStore: user_usage table ready")
 
+    def deduct_remaining(self, login_name: str):
+        """任务完成时扣减当月剩余额度 1"""
+        with self._get_cursor() as cur:
+            cur.execute(
+                "UPDATE user_usage SET remaining_this_month = GREATEST(0, remaining_this_month - 1), "
+                "used_this_month = used_this_month + 1, "
+                "updated_at = EXTRACT(EPOCH FROM NOW()) "
+                "WHERE login_name = %s AND remaining_this_month > 0",
+                (login_name,)
+            )
+            if cur.rowcount > 0:
+                logger.info("Deducted remaining_this_month for user %s", login_name)
+
     # ─── 核心方法 ──────────────────────────────────────
 
     def get_user_usage(self, login_name: str, user_name: str = None, linked_org_name: str = None) -> dict:
-        """获取用户月度用量，从 tasks 表同步剩余额度
+        """获取用户月度用量，以 DB 存储的 remaining_this_month 为准
 
         Returns:
             {"used": int, "remaining": int, "limit": int, "month": str,
@@ -111,7 +124,7 @@ class UserStore:
         from datetime import datetime
         current_month = datetime.now().strftime("%Y-%m")
 
-        # 从 tasks 表统计当月 completed 数
+        # 从 tasks 表统计当月 completed 数（仅用于参考）
         with self._get_cursor() as cur:
             cur.execute(
                 "SELECT COUNT(*) as cnt FROM tasks "
@@ -136,18 +149,22 @@ class UserStore:
                 limit = row["monthly_limit"]
                 month = row["month_tag"]
                 if month != current_month:
+                    # 跨月：重置为总额
                     remaining = limit
+                    used = 0
                     cur.execute(
                         "UPDATE user_usage SET remaining_this_month = %s, used_this_month = 0, "
                         "month_tag = %s, updated_at = EXTRACT(EPOCH FROM NOW()) WHERE login_name = %s",
                         (remaining, current_month, login_name)
                     )
                 else:
-                    remaining = max(0, limit - completed_count)
+                    # 同月：以 DB 存储的 remaining_this_month 为准
+                    remaining = row["remaining_this_month"]
+                    used = max(0, limit - remaining)
                     cur.execute(
-                        "UPDATE user_usage SET remaining_this_month = %s, used_this_month = %s, "
+                        "UPDATE user_usage SET used_this_month = %s, "
                         "updated_at = EXTRACT(EPOCH FROM NOW()) WHERE login_name = %s",
-                        (remaining, completed_count, login_name)
+                        (used, login_name)
                     )
                 # 如果有新的用户信息传入，同步更新
                 if user_name or linked_org_name:
@@ -170,6 +187,7 @@ class UserStore:
             else:
                 limit = 5
                 remaining = max(0, limit - completed_count)
+                used = completed_count
                 cur.execute(
                     "INSERT INTO user_usage (login_name, user_name, linked_org_name, monthly_limit, "
                     "remaining_this_month, used_this_month, month_tag) "
@@ -179,7 +197,7 @@ class UserStore:
                 )
 
         return {
-            "used": completed_count,
+            "used": used,
             "remaining": remaining,
             "limit": limit,
             "month": current_month,
