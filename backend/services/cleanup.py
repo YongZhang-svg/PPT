@@ -10,10 +10,10 @@ from ..core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# 需要清理的会话目录列表
+# 需要清理的会话目录列表（使用模式匹配所有 session）
 SESSION_DIRS = [
-    "/root/.openharness/data/sessions/app-0c35eebf403c/",
-    "/app/.openharness/data/sessions/app-0c35eebf403c/",
+    "/root/.openharness/data/sessions/",
+    "/app/.openharness/data/sessions/",
 ]
 
 

@@ -569,6 +569,7 @@ class AgentService:
                         if projects_dir.exists() and projects_dir.is_dir():
                             for d in projects_dir.iterdir():
                                 if d.is_dir() and task_id in d.name:
+                                    project_dir = d
                                     logger.info(f"Found (in projects/): {d}")
                                     break
                 
@@ -950,16 +951,48 @@ class AgentService:
                             if not pptx_path and pptx_files:
                                 pptx_path = str(pptx_files[0])
                             
-                            
-                            # 发送完成消息
+                            # 先上传至 MinIO（后续 completed 消息中带上 file_url）
+                            file_url, svg_urls = await self._upload_to_minio(
+                                task_id, project_dir, pptx_path
+                            )
+
+                            # 区分超时恢复 vs 用户取消
+                            # - 超时恢复：不扣当月额度
+                            # - 用户取消：正常扣减额度
+                            is_timeout_recovery = not self._is_cancelled(task_id)
+                            if is_timeout_recovery:
+                                # 超时恢复：更新状态但不扣额度
+                                self.task_store.update_task(
+                                    task_id,
+                                    status=TaskStatus.COMPLETED,
+                                    completed_at=time.time(),
+                                    page_count=page_count,
+                                    pptx_path=pptx_path,
+                                    file_url=file_url,
+                                    svg_urls=svg_urls,
+                                )
+                            else:
+                                # 用户取消：正常扣减额度
+                                self.task_store.complete_task_and_deduct_quota(
+                                    task_id,
+                                    completed_at=time.time(),
+                                    page_count=page_count,
+                                    pptx_path=pptx_path,
+                                    file_url=file_url,
+                                    svg_urls=svg_urls,
+                                )
+
+                            # 发送完成消息（含 file_url 和超时标识）
                             await self._send_ws_message(task_id, {
                                 "type": "completed",
                                 "task_id": task_id,
                                 "file": f"/ppt_agent/api/tasks/{task_id}/download",
-                                "page_count": page_count
+                                "file_url": file_url,
+                                "page_count": page_count,
+                                "timeout_recovery": is_timeout_recovery
                             })
-                            
-                            # 判断是否是取消的任务
+
+                            # 发送 task_ended 消息
                             if self._is_cancelled(task_id):
                                 await self._send_ws_message(task_id, {
                                     "type": "task_ended",
@@ -973,31 +1006,6 @@ class AgentService:
                                     "task_id": task_id,
                                     "reason": "completed",
                                     "message": "模型响应超时，生成中断，导出现有PPT成功，点击右侧按钮下载文件"
-                                })
-                            
-                            # 上传至 MinIO
-                            file_url, svg_urls = await self._upload_to_minio(
-                                task_id, project_dir, pptx_path
-                            )
-
-                            # 更新任务状态为完成并扣减额度
-                            self.task_store.complete_task_and_deduct_quota(
-                                task_id,
-                                completed_at=time.time(),
-                                page_count=page_count,
-                                pptx_path=pptx_path,
-                                file_url=file_url,
-                                svg_urls=svg_urls,
-                            )
-
-                            # 如果已有完整 PPTX（非超时转换），直接发送完成消息
-                            if not self._is_cancelled(task_id):
-                                await self._send_ws_message(task_id, {
-                                    "type": "completed",
-                                    "task_id": task_id,
-                                    "file": f"/ppt_agent/api/tasks/{task_id}/download",
-                                    "file_url": file_url,
-                                    "page_count": page_count
                                 })
 
                             return True

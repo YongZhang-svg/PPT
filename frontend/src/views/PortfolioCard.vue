@@ -119,17 +119,9 @@
                 </button>
               </template>
 
-              <!-- 失败：失败标签 + 删除 -->
-              <template v-else-if="task.status === 'failed'">
-                <span class="status-badge failed" title="生成失败">失败</span>
-                <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
-                  <img :src="deleteIcon" alt="删除" class="action-icon" />
-                </button>
-              </template>
-
-              <!-- 已取消 -->
-              <template v-else-if="task.status === 'cancelled'">
-                <span class="status-badge cancelled" title="已取消">已取消</span>
+              <!-- 失败/取消 -->
+              <template v-else-if="task.status === 'failed' || task.status === 'cancelled'">
+                <span class="status-badge failed" title="失败/取消">{{ task.status === 'failed' ? '失败' : '已取消' }}</span>
                 <button class="action-btn delete-btn" @click="handleDelete(task)" title="删除">
                   <img :src="deleteIcon" alt="删除" class="action-icon" />
                 </button>
@@ -283,7 +275,7 @@ const subTabs = [
   { key: 'all', name: '全部' },
   { key: 'completed', name: '已完成' },
   { key: 'running', name: '生成中/排队中' },
-  { key: 'failed', name: '失败' },
+  { key: 'failed', name: '失败/已取消' },
 ]
 const activeSubTab = ref('all')
 
