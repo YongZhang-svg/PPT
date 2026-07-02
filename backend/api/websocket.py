@@ -152,50 +152,6 @@ async def _handle_get_log(task_id: str):
         logger.warning(f"Failed to read log file for task {task_id}: {e}")
 
 
-async def _handle_queue_resume(task_id: str):
-    """处理排队 WS 断点续连：回放缓冲消息 + 发送当前状态"""
-    logger.info(f"Handling queue resume for task {task_id}")
-    queue_key = f"queue_{task_id}"
-    
-    # 1. 回放缓冲的所有排队消息
-    buffered = ws_manager.get_buffered_messages(queue_key)
-    if buffered:
-        logger.info(f"Replaying {len(buffered)} buffered queue messages for task {task_id}")
-        for msg in buffered:
-            await ws_manager.send_message(queue_key, msg)
-    
-    # 2. 发送当前任务状态
-    task = task_store.get_task(task_id)
-    if task:
-        status = task.get("status")
-        queue_position = task.get("queue_position", 0)
-        
-        if status == "running":
-            await ws_manager.send_message(queue_key, {
-                "type": "queue_started",
-                "task_id": task_id,
-                "message": "轮到您了，正在启动 PPT 生成任务...",
-            })
-        elif status == "pending" and queue_position > 0:
-            await ws_manager.send_message(queue_key, {
-                "type": "queue_update",
-                "task_id": task_id,
-                "position": queue_position,
-            })
-        elif status == "cancelled":
-            await ws_manager.send_message(queue_key, {
-                "type": "queue_cancelled",
-                "task_id": task_id,
-                "reason": "排队已取消",
-            })
-        else:
-            await ws_manager.send_message(queue_key, {
-                "type": "queue_connected",
-                "task_id": task_id,
-                "message": "连接已恢复",
-            })
-
-
 # ========== 队列 WebSocket ==========
 
 
@@ -260,65 +216,14 @@ async def queue_websocket_endpoint(websocket: WebSocket, task_id: str):
                                 "task_id": task_id,
                                 "position": queue_position,
                             })
-                
-                # 处理断点续连请求
-                elif action == "resume":
-                    await _handle_queue_resume(task_id)
-                    
+
             except json.JSONDecodeError:
                 pass
 
     except WebSocketDisconnect:
         logger.info(f"Queue WebSocket disconnected for task {task_id}")
-        # 【断点续连】排队 WebSocket 断开时不取消 pending 任务
-        # 任务继续在后台排队，前端重连后可恢复
     except Exception as e:
         logger.error(f"Queue WebSocket error for task {task_id}: {e}")
     finally:
         ws_manager.disconnect(f"queue_{task_id}")
         logger.info(f"Queue WebSocket connection closed for task {task_id}")
-
-
-async def _cancel_task_on_queue_disconnect(task_id: str):
-    """队列 WebSocket 断开时取消 pending 任务
-    
-    当用户关闭页面（队列 WebSocket 断开）时，
-    如果任务仍处于 pending 状态，则取消该任务，
-    并立即重新计算队列位置，广播给其他客户端。
-    """
-    try:
-        task = task_store.get_task(task_id)
-        if not task:
-            return
-        
-        status = task.get("status")
-        
-        # 只处理 pending 状态的任务
-        if status == "pending":
-            model = task.get("model", "GLM-5.1")
-            
-            task_store.update_task(
-                task_id,
-                status="cancelled",
-                error="用户关闭页面，排队已取消",
-                message="排队已取消"
-            )
-            logger.info(f"Task {task_id} cancelled due to queue WebSocket disconnect")
-            
-            try:
-                from ..main import worker
-                if worker:
-                    await worker._try_pickup_pending(model)
-            except Exception as e:
-                logger.warning(f"Failed to pickup pending task after queue disconnect: {e}")
-            
-            try:
-                from .tasks import _recalculate_queue_positions
-                await _recalculate_queue_positions(model)
-            except Exception as e:
-                logger.warning(f"Failed to recalculate queue positions: {e}")
-            
-            logger.info(f"Task {task_id} cleanup completed after queue WebSocket disconnect")
-            
-    except Exception as e:
-        logger.error(f"Failed to cancel task {task_id} on queue disconnect: {e}")
