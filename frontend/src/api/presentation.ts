@@ -45,7 +45,7 @@ export async function getTemplates(loginName?: string): Promise<TemplateListResp
 /**
  * 启动PPT生成任务
  */
-export async function startGeneration(data: FormData, _userId?: string, model?: string): Promise<GenerateResponse> {
+export async function startGeneration(data: FormData, _loginName?: string, model?: string): Promise<GenerateResponse> {
   const backendFormData = new FormData()
   
   const instruction = data.get('instruction') as string
@@ -89,7 +89,7 @@ export async function startGeneration(data: FormData, _userId?: string, model?: 
  */
 export async function getTaskStatus(taskId: string): Promise<TaskStatusResponse> {
   const response: any = await api.get(`/tasks/${taskId}`)
-  
+
   return {
     task_id: response.task_id,
     status: response.status,
@@ -98,6 +98,7 @@ export async function getTaskStatus(taskId: string): Promise<TaskStatusResponse>
     error: response.error,
     file_url: response.file_url || null,
     svg_urls: response.svg_urls || null,
+    queue_position: response.queue_position,
   }
 }
 
@@ -160,15 +161,22 @@ export async function hardDeleteTask(taskId: string, model: string = 'GLM-5.1'):
 /**
  * 获取用户历史作品
  */
-export async function getUserHistory(userId: string, limit: number = 50, offset: number = 0): Promise<UserHistoryResponse> {
-  return api.get(`/tasks/user/${userId}?limit=${limit}&offset=${offset}`)
+export async function getUserHistory(loginName: string, limit: number = 50, offset: number = 0): Promise<UserHistoryResponse> {
+  return api.get(`/tasks/user/${loginName}?limit=${limit}&offset=${offset}`)
 }
 
 /**
  * 获取用户当前运行中的任务数
  */
-export async function getRunningCount(userId: string): Promise<{ count: number }> {
-  return api.get(`/tasks/user/${userId}/running-count`)
+export async function getRunningCount(loginName: string): Promise<{ count: number }> {
+  return api.get(`/tasks/user/${loginName}/running-count`)
+}
+
+/**
+ * 获取用户当月 completed 任务数
+ */
+export async function getMonthlyCompletedCount(loginName: string): Promise<{ used: number; remaining: number; limit: number; login_name: string; user_name: string; linked_org_name: string }> {
+  return api.get(`/tasks/user/${loginName}/monthly-completed`)
 }
 
 export default api

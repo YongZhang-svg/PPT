@@ -86,6 +86,7 @@ export interface TaskStatusResponse {
   node_id?: string  // 节点ID，用于WS亲和性路由
   file_url?: string | null
   svg_urls?: Array<{page: number; filename: string; url: string}> | null
+  queue_position?: number
 }
 
 export interface TemplateInfo {
@@ -109,6 +110,7 @@ export interface UserHistoryItem {
   file_url?: string | null
   svg_urls?: Array<{page: number; filename: string; url: string}> | null
   error?: string | null
+  queue_position?: number
 }
 
 export interface UserHistoryResponse {

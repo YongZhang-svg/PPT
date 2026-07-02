@@ -21,7 +21,10 @@
       </div>
     </div>
     <template #footer>
-      <el-button @click="handleCancel">取消排队</el-button>
+      <div class="dialog-footer">
+        <el-button @click="handleBackgroundQueue">后台排队</el-button>
+        <el-button type="danger" @click="handleCancel">取消排队</el-button>
+      </div>
     </template>
   </el-dialog>
 </template>
@@ -29,7 +32,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useChatStore } from '@/stores/chat'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElMessage } from 'element-plus'
 import queueIcon from '@/assets/queue.png'
 
 const chatStore = useChatStore()
@@ -52,6 +55,11 @@ async function handleCancel() {
   } catch {
     // 用户取消操作
   }
+}
+
+function handleBackgroundQueue() {
+  chatStore.dismissQueueDialog()
+  ElMessage.success('排队任务已转入后台')
 }
 </script>
 
@@ -88,5 +96,11 @@ async function handleCancel() {
 .queue-hint {
   color: #909399;
   font-size: 14px;
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
 }
 </style>

@@ -75,6 +75,9 @@
       <!-- 左右分栏 -->
       <div class="main-content">
         <div class="left-panel">
+          <div class="template-header">
+            <span class="template-header-name">自由生成</span>
+          </div>
           <div class="chat-area">
             <ChatMessages />
           </div>
@@ -137,10 +140,11 @@
     })
 
     onMounted(() => {
-        // 初始化用户ID
-        chatStore.initUserId()
-            // 加载模板列表
+        // 加载模板列表
         chatStore.loadTemplates()
+        // 每次进入页面时重置模型和页数选择
+        chatStore.currentModel = 'GLM-5.1'
+        chatStore.numPages = 'auto'
     })
 </script>
 
@@ -328,7 +332,7 @@
         align-items: center;
         gap: 8px;
     }
-    /* ============ 阶段1 & 2：居中布局 ============ */
+    /* ============ 阶段1：居中布局 ============ */
     
     .centered-layout {
         height: 100vh;
@@ -352,6 +356,7 @@
         width: 100%;
         /* min-height: 33vh; */
     }
+    
     /* 阶段2：居中聊天内容 */
     
     .centered-chat-content {
@@ -376,6 +381,22 @@
     
     .centered-chat-input :deep(.input-box) {
         width: 100%;
+    }
+    
+    /* 头部栏（与模板生成页统一） */
+    .template-header {
+        padding: 10px 16px;
+        background: #fff;
+        border-bottom: 1px solid #e8e8e8;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .template-header-name {
+        color: #0067de;
+        font-weight: 600;
+        font-size: 14px;
     }
     /* ============ 标题样式 ============ */
     

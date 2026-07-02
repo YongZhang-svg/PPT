@@ -17,6 +17,21 @@
           <img class="icon" :src="currentActiveKey === item.key ? item.chooseIcon : item.icon" :alt="item.label" />
         </span>
         <span class="label">{{ item.label }}</span>
+        <!-- 个人空间后台任务数小标与悬浮窗 -->
+        <template v-if="item.key === 'portfolio'">
+          <span
+            v-if="pendingTaskCount > 0"
+            class="task-badge"
+            @click.stop="toggleTooltip()">{{ pendingTaskCount }}</span>
+          <div
+            v-if="showTooltip && pendingTaskCount > 0"
+            class="task-tooltip"
+          >
+            {{ pendingTaskCount }}个PPT生成中
+            <img :src="resumeIcon" class="tooltip-spinner" />
+            <span class="tooltip-close" @click.stop="hideTooltip()">×</span>
+          </div>
+        </template>
       </div>
     </div>
 
@@ -32,18 +47,6 @@
             <img class="title-logo" :src="logoIcon" alt="PPT生成" /> PPT生成
           </h1>
           <p class="subtitle">AI驱动，一键生成专业级演示文稿！</p>
-        </div>
-
-        <!-- 运行中任务提示条 -->
-       <div v-if="pendingResume" class="resume-banner">
-          <div class="resume-banner-content">
-            <span class="resume-banner-icon"><img :src="resumeIcon" alt="缓冲" class="resume-icon-img" /></span>
-            <span class="resume-banner-text">有{{ pendingTaskCount }}个PPT任务正在后台生成中</span>
-            <span class="resume-link" @click="goToPortfolio">
-              前往个人空间查看
-              <span class="resume-arrow">→</span>
-            </span>
-          </div>
         </div>
 
         <div class="card-container">
@@ -128,6 +131,7 @@
         ref,
         computed,
         onMounted,
+        onUnmounted,
         watch
     } from 'vue'
     import {
@@ -164,6 +168,7 @@
 
     const freeGenerateRef = ref()
     const text = ref('')
+    const showTooltip = ref(false)
     const chatStore = useChatStore()
     const {
         slidePreviews,
@@ -172,6 +177,13 @@
         pendingTaskCount,
         messages
     } = storeToRefs(chatStore)
+
+    // 有后台任务时默认显示悬浮窗
+    watch(pendingTaskCount, (count) => {
+        if (count > 0) {
+            showTooltip.value = true
+        }
+    })
     type UIPhase = 'initial' | 'chatting' | 'previewing'
     const uiPhase = computed < UIPhase > (() => {
         if (messages.value.length === 0) return 'initial'
@@ -222,7 +234,7 @@
             text.value='个人空间'
         }
         isChatOpen.value = false
-        chatStore.clearChat();
+        chatStore.clearChat()
         currentActiveKey.value = key
     }
 
@@ -259,7 +271,7 @@
                 // 从个人空间查看进度跳转来的，返回个人空间
                 currentActiveKey.value = 'portfolio'
                 text.value = '个人空间'
-                chatStore.clearChat();
+                chatStore.clearChat()
                 return
             }
             text.value='自由生成'
@@ -271,7 +283,7 @@
         }else if (currentActiveKey.value === 'portfolio'){
             currentActiveKey.value = 'home'
         }
-       chatStore.clearChat();
+       chatStore.clearChat()
     }
 
     const handleisChatOpenChange = (newIsOpenChat: boolean)=> {
@@ -289,26 +301,44 @@
         currentActiveKey.value = page
     }
 
-    // 首页提示条 → 跳转到个人空间
-    function goToPortfolio() {
-        currentActiveKey.value = 'portfolio'
-        text.value = '个人空间'
+    function hideTooltip() {
+        showTooltip.value = false
+    }
+    function toggleTooltip() {
+        showTooltip.value = !showTooltip.value
     }
 
-    // 应用挂载时，静默检测运行中任务和排队任务
+    // 应用挂载时，静默检测运行中任务
     onMounted(async () => {
         const resumed = await chatStore.tryResumeTask()
         if (resumed) {
             console.log('Found pending task, resume banner shown on home page')
         }
-        // 尝试恢复排队任务
-        const queueResumed = chatStore.tryResumeQueue()
-        if (queueResumed) {
-            console.log('Found queued task, resuming queue WebSocket')
-        }
         // 同步首页任务计数：检查每个 runningTask 的真实后端状态
         syncRunningCount()
+        // 启动轮询：每15秒同步一次后台任务数
+        startPolling()
     })
+
+    onUnmounted(() => {
+        stopPolling()
+    })
+
+    let pollingTimer: ReturnType<typeof setInterval> | null = null
+
+    function startPolling() {
+        stopPolling()
+        pollingTimer = setInterval(() => {
+            syncRunningCount()
+        }, 15000)
+    }
+
+    function stopPolling() {
+        if (pollingTimer !== null) {
+            clearInterval(pollingTimer)
+            pollingTimer = null
+        }
+    }
 
     // 每次进入首页时刷新任务计数（从其他页面导航回来时）
     watch(currentActiveKey, (newKey) => {
@@ -328,6 +358,8 @@
             if (backendCount === 0) {
                 // 所有任务已结束，清空本地状态
                 chatStore.runningTaskIds.forEach(id => chatStore.clearRunningTask(id))
+                // 无任务时停止轮询
+                stopPolling()
             } else if (chatStore.runningTaskIds.length !== backendCount) {
                 // 本地计数与实际不符，以后端为准直接更新横幅计数
                 // 保留 runningTaskIds 供个人空间同步时逐个核对
@@ -340,6 +372,13 @@
             console.warn('Home sync: failed to get running count', e)
         }
     }
+
+    // 新任务开始时重新启动轮询
+    watch(isGenerating, (val) => {
+        if (val) {
+            startPolling()
+        }
+    })
 </script>
 
 <style scoped>
@@ -476,6 +515,74 @@
         visibility: visible;
     }
 
+    /* 个人空间后台任务数小标 */
+    .task-badge {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 5px;
+        background: #f56c6c;
+        color: #fff;
+        font-size: 11px;
+        line-height: 16px;
+        text-align: center;
+        border-radius: 8px;
+        white-space: nowrap;
+        z-index: 20;
+    }
+    
+    /* 个人空间后台任务悬浮提示窗 */
+    .task-tooltip {
+        position: absolute;
+        left: calc(100% + 12px);
+        top: 50%;
+        transform: translateY(-50%);
+        background: linear-gradient(135deg, #e6f4ff, #bae0ff);
+        color: #0067de;
+        font-size: 13px;
+        padding: 8px 16px;
+        border-radius: 8px;
+        white-space: nowrap;
+        z-index: 100;
+        box-shadow: 0 4px 12px rgba(0, 103, 222, 0.3);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    /* 小三角箭头 */
+    .task-tooltip::before {
+        content: '';
+        position: absolute;
+        right: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+        border: 6px solid transparent;
+        border-right-color: #e6f4ff;
+    }
+    /* 关闭按钮 */
+    .tooltip-close {
+        cursor: pointer;
+        font-size: 16px;
+        line-height: 1;
+        color: rgba(0, 103, 222, 0.6);
+        transition: color 0.2s;
+    }
+    .tooltip-close:hover {
+        color: #0067de;
+    }
+    /* 旋转图标 */
+    .tooltip-spinner {
+        width: 16px;
+        height: 16px;
+        animation: tooltip-spin 1.2s linear infinite;
+        flex-shrink: 0;
+    }
+    @keyframes tooltip-spin {
+        to { transform: rotate(360deg); }
+    }
+
     .content-area {
         flex: 1;
         height: 100%;
@@ -491,63 +598,6 @@
     .home-header {
         text-align: center;
         margin-bottom: 60px;
-    }
-
-    /* 首页运行中任务提示条 */
-    .resume-banner {
-        display: flex;
-        justify-content: center;
-        margin: -20px auto 30px;
-    }
-    .resume-banner-content {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        padding: 8px 22px;
-        background: linear-gradient(135deg, #fff7e6 0%, #fffbe6 100%);
-        border: 1px solid #ffe58f;
-        border-radius: 20px;
-        font-size: 14px;
-        color: #8c6f00;
-        box-shadow: 0 2px 8px rgba(255, 193, 7, 0.15);
-    }
-    .resume-banner-icon {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-    }
-    .resume-icon-img {
-        width: 20px;
-        height: 20px;
-        animation: resume-spin 2s linear infinite;
-    }
-    @keyframes resume-spin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-    }
-    .resume-banner-text {
-        white-space: nowrap;
-        font-size: 14px;
-    }
-    .resume-link {
-        color: #1677ff;
-        cursor: pointer;
-        font-weight: 500;
-        white-space: nowrap;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 14px;
-        transition: color 0.2s;
-    }
-    .resume-link:hover {
-        color: #4096ff;
-    }
-    .resume-arrow {
-        transition: transform 0.2s;
-    }
-    .resume-link:hover .resume-arrow {
-        transform: translateX(3px);
     }
 
     .title {

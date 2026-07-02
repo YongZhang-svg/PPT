@@ -1,17 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ChatMessage, TaskSettings, SlidePreview } from '@/types'
-import { startGeneration, createWebSocket, createQueueWebSocket, getTemplates, cancelQueue as cancelQueueApi, cancelTask as cancelTaskApi, getDownloadUrl } from '@/api/presentation'
+import { startGeneration, createWebSocket, createQueueWebSocket, getTemplates, cancelQueue as cancelQueueApi, cancelTask as cancelTaskApi, getDownloadUrl, getMonthlyCompletedCount } from '@/api/presentation'
 import { ElMessage } from 'element-plus'
 import queueIcon from '@/assets/queue.png'
 import cancelIcon from '@/assets/cancel.png'
-import { da } from 'element-plus/es/locale/index.mjs'
 
 const RUNNING_TASK_KEY = 'pptagent_running_task'
-const QUEUE_TASK_KEY = 'pptagent_queue_task'
-
-// 判断是否正在生成中（包括页面刷新后尚未恢复的任务）
-const PENDING_RESUME_KEY = 'pptagent_pending_resume'
 
 export const useChatStore = defineStore('chat', () => {
 
@@ -53,22 +48,12 @@ export const useChatStore = defineStore('chat', () => {
 
 
   // 排队相关状态
-  const userId = ref<string | null>(null)
   const isInQueue = ref(false)
   const queuePosition = ref<number | null>(null)
   const queueWs = ref<WebSocket | null>(null)
+  const backgroundQueue = ref(false)
   
   
-  // 获取用户标识（使用 loginName）
-  function getUserId(): string {
-    return loginName.value || 'shanghai'
-  }
-
-  // 初始化用户标识
-  function initUserId() {
-    userId.value = getUserId()
-  }
-
   // Actions
   async function loadTemplates() {
     try {
@@ -92,9 +77,15 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
 
-    // 确保用户ID已初始化
-    if (!userId.value) {
-      initUserId()
+    // 月度限额检查
+    try {
+      const usage = await getMonthlyCompletedCount(loginName.value || 'shanghai')
+      if (usage.remaining <= 0) {
+        ElMessage.error(`您本月已完成${usage.limit}次PPT生成，已达到月度限额，请下月再试`)
+        return
+      }
+    } catch {
+      // 查询失败不阻塞
     }
 
     isGenerating.value = true
@@ -154,8 +145,7 @@ export const useChatStore = defineStore('chat', () => {
       files.forEach((file) => {
         formData.append('files', file)
       })
-      // 启动生成任务，传递userId和model
-      const response = await startGeneration(formData, userId.value || undefined, model)
+      const response = await startGeneration(formData, undefined, model)
 
       // 检查是否是友好提示（task_id为空但有message）
       if (!response.task_id && response.message) {
@@ -181,9 +171,6 @@ export const useChatStore = defineStore('chat', () => {
         isInQueue.value = true
         queuePosition.value = response.queue_position ?? null
         taskId.value = response.task_id
-
-        // 持久化排队状态（支持断线恢复）
-        saveQueueTask(response.task_id, model)
 
         // 更新占位消息
         const lastMessage = messages.value[messages.value.length - 1]
@@ -248,7 +235,7 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function connectQueueWebSocket(uid: string, isResume = false) {
+  function connectQueueWebSocket(uid: string) {
     // 关闭旧连接
     if (queueWs.value) {
       queueWs.value.close()
@@ -261,19 +248,12 @@ export const useChatStore = defineStore('chat', () => {
 
     websocket.onopen = () => {
       console.log('Queue WebSocket connected')
-      // 重置重连计数
-      resetQueueReconnect()
       // 启动客户端心跳：每 20s 发一次 ping
       queuePingInterval = setInterval(() => {
         if (websocket.readyState === WebSocket.OPEN) {
           websocket.send(JSON.stringify({ type: 'ping' }))
         }
       }, 20000)
-      
-      if (isResume) {
-        // 重连 -> 请求恢复排队状态
-        websocket.send(JSON.stringify({ action: 'resume' }))
-      }
     }
 
     websocket.onmessage = (event) => {
@@ -295,11 +275,6 @@ export const useChatStore = defineStore('chat', () => {
       if (queuePingInterval) {
         clearInterval(queuePingInterval)
         queuePingInterval = null
-      }
-      // 排队中且非正常关闭 -> 自动重连
-      if (isInQueue.value && uid) {
-        console.log('Queue WebSocket disconnected, starting auto-reconnect...')
-        scheduleQueueReconnect(uid)
       }
     }
   }
@@ -330,11 +305,12 @@ export const useChatStore = defineStore('chat', () => {
       case 'queue_started':
         // 轮到用户，开始执行
         isInQueue.value = false
+        backgroundQueue.value = false
         queuePosition.value = null
         taskId.value = data.task_id
 
-        // 清理排队持久化状态
-        clearQueueTask()
+        // 加入运行中任务列表，供 PortfolioCard 实时展示
+        saveRunningTask(data.task_id, currentModel.value)
 
         // 关闭队列WebSocket
         if (queueWs.value) {
@@ -359,9 +335,6 @@ export const useChatStore = defineStore('chat', () => {
         isInQueue.value = false
         queuePosition.value = null
         isGenerating.value = false
-
-        // 清理排队持久化状态
-        clearQueueTask()
 
         // 关闭队列WebSocket
         if (queueWs.value) {
@@ -577,8 +550,6 @@ export const useChatStore = defineStore('chat', () => {
       queueWs.value.close()
       queueWs.value = null
     }
-    // 清理排队持久化状态
-    clearQueueTask()
     isGenerating.value = false
     clearRunningTask(taskId.value)
     taskId.value = null
@@ -614,85 +585,6 @@ export const useChatStore = defineStore('chat', () => {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
     }
-  }
-
-  // ========== 排队 WS 持久化与自动重连 ==========
-
-  // 持久化排队任务到 localStorage
-  function saveQueueTask(tid: string, model: string) {
-    localStorage.setItem(QUEUE_TASK_KEY, JSON.stringify({
-      taskId: tid,
-      model: model,
-      timestamp: Date.now()
-    }))
-  }
-
-  // 清理持久化的排队任务
-  function clearQueueTask() {
-    localStorage.removeItem(QUEUE_TASK_KEY)
-  }
-
-  // 排队 WS 自动重连
-  let queueReconnectTimer: ReturnType<typeof setTimeout> | null = null
-  let queueReconnectAttempts = 0
-  const MAX_QUEUE_RECONNECT_ATTEMPTS = 10
-
-  function scheduleQueueReconnect(tid: string) {
-    if (queueReconnectAttempts >= MAX_QUEUE_RECONNECT_ATTEMPTS) {
-      console.log('Max queue reconnect attempts reached, giving up')
-      clearQueueTask()
-      return
-    }
-    const delay = Math.min(3000 * Math.pow(1.5, queueReconnectAttempts), 30000)
-    console.log(`Queue reconnect attempt ${queueReconnectAttempts + 1}/${MAX_QUEUE_RECONNECT_ATTEMPTS} in ${delay}ms`)
-    queueReconnectTimer = setTimeout(() => {
-      queueReconnectAttempts++
-      const stored = localStorage.getItem(QUEUE_TASK_KEY)
-      if (!stored) {
-        console.log('Queue task removed from storage, stopping reconnect')
-        return
-      }
-      connectQueueWebSocket(tid, true)
-    }, delay)
-  }
-
-  function resetQueueReconnect() {
-    queueReconnectAttempts = 0
-    if (queueReconnectTimer) {
-      clearTimeout(queueReconnectTimer)
-      queueReconnectTimer = null
-    }
-  }
-
-  // 尝试恢复排队任务（页面刷新后调用）
-  function tryResumeQueue(): boolean {
-    const raw = localStorage.getItem(QUEUE_TASK_KEY)
-    if (!raw) return false
-
-    let saved: { taskId: string; model: string; timestamp: number }
-    try {
-      saved = JSON.parse(raw)
-    } catch {
-      clearQueueTask()
-      return false
-    }
-
-    // 超过 2 小时不再恢复
-    if (Date.now() - saved.timestamp > 2 * 60 * 60 * 1000) {
-      clearQueueTask()
-      return false
-    }
-
-    console.log('Found queued task, resuming:', saved.taskId)
-    isInQueue.value = true
-    taskId.value = saved.taskId
-    currentModel.value = saved.model
-    isGenerating.value = true
-    queuePosition.value = 0
-
-    // 连接排队 WS 并请求恢复状态
-    connectQueueWebSocket(saved.taskId, true)
-    return true
   }
 
   // ========== 以上为断点续连辅助函数 ==========
@@ -1303,11 +1195,9 @@ export const useChatStore = defineStore('chat', () => {
     // 清空聊天时重置完成去重标记
     hasCompleted.value = false
     slidePreviews.value = []
+
     isInQueue.value = false
     queuePosition.value = null
-
-    // 清理排队持久化状态
-    clearQueueTask()
 
     if (ws.value) {
       ws.value.close()
@@ -1328,12 +1218,10 @@ export const useChatStore = defineStore('chat', () => {
     try {
       await cancelQueueApi(taskId.value, currentModel.value)
       isInQueue.value = false
+      backgroundQueue.value = false
       queuePosition.value = null
-      isGenerating.value = false  
-
-      // 清理排队持久化状态
-      clearQueueTask()
-
+      isGenerating.value = false
+      
       if (queueWs.value) {
         queueWs.value.close()
         queueWs.value = null
@@ -1348,6 +1236,11 @@ export const useChatStore = defineStore('chat', () => {
       console.error('Failed to cancel queue:', error)
       ElMessage.error('取消排队失败')
     }
+  }
+
+  function dismissQueueDialog() {
+    isInQueue.value = false
+    backgroundQueue.value = true
   }
 
   async function beforecancelTask(){
@@ -1372,7 +1265,7 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     try {
-      // await cancelTaskApi(taskId.value, currentModel.value)
+      await cancelTaskApi(taskId.value, currentModel.value)
       
       // 关闭 WebSocket 连接
       if (ws.value) {
@@ -1416,15 +1309,16 @@ export const useChatStore = defineStore('chat', () => {
     downloadUrl,
     templates,
     slidePreviews,
-    userId,
     isInQueue,
     queuePosition,
+    backgroundQueue,
     currentModel,
     numPages,
     svgStatus,
     loadTemplates,
     sendMessage,
     clearChat,
+    dismissQueueDialog,
     cancelQueue,
     cancelTask,
     tryResumeTask,
@@ -1433,10 +1327,6 @@ export const useChatStore = defineStore('chat', () => {
     setCurrentTask,
     clearRunningTask,
     saveRunningTask,
-    tryResumeQueue,
-    saveQueueTask,
-    clearQueueTask,
-    initUserId,
     beforecancelTask,
     userName,
     loginName,

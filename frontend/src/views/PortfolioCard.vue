@@ -30,6 +30,15 @@
       </div>
     </div>
 
+    <!-- 月度额度显示 -->
+    <div v-if="activeMainTab === 'portfolio' && userUsage" class="quota-bar">
+      <span class="quota-item">总额：<b>{{ userUsage.limit }}</b>次</span>
+      <span class="quota-sep">|</span>
+      <span class="quota-item">已用：<b>{{ userUsage.used }}</b>次</span>
+      <span class="quota-sep">|</span>
+      <span class="quota-item" :class="{ 'quota-low': userUsage.remaining <= 0 }">剩余：<b>{{ userUsage.remaining }}</b>次</span>
+    </div>
+
     <!-- 加载中 -->
     <div v-if="loading" class="scrollable-wrapper">
       <div class="empty-tip">加载中...</div>
@@ -99,11 +108,11 @@
                 </button>
               </template>
 
-              <!-- 排队中：显示排队标签 + 查看进度 + 取消任务 -->
+              <!-- 排队中：显示排队标签 + 排队位次 + 取消任务 -->
               <template v-else-if="task.status === 'pending'">
                 <span class="status-badge pending" title="排队中">排队中</span>
-                <button class="action-btn view-btn" @click="viewProgress(task)" title="查看进度">
-                  <span class="view-text">查看进度</span>
+                <button v-if="task.queue_position" class="action-btn view-btn queue-pos-btn" title="排队位次">
+                  <span class="view-text">第{{ task.queue_position }}位</span>
                 </button>
                 <button class="action-btn cancel-run-btn" @click="handleCancelTask(task)" title="取消排队">
                   <img :src="cancelIcon" alt="取消" class="action-icon" />
@@ -228,10 +237,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useChatStore } from '@/stores/chat'
-import { getUserHistory, cancelTask, hardDeleteTask, downloadFile } from '@/api/presentation'
+import { getUserHistory, cancelTask, hardDeleteTask, downloadFile, getTaskStatus, getMonthlyCompletedCount } from '@/api/presentation'
 import type { UserHistoryItem } from '@/types'
 import downloadIcon from '@/assets/download.png'
 import deleteIcon from '@/assets/icons/删除.png'
@@ -281,6 +290,7 @@ const activeSubTab = ref('all')
 // 数据
 const loading = ref(true)
 const tasks = ref<UserHistoryItem[]>([])
+const userUsage = ref<{ used: number; remaining: number; limit: number; login_name: string; user_name: string; linked_org_name: string } | null>(null)
 
 // 分页
 const pageSize = 6
@@ -339,6 +349,19 @@ async function loadHistory() {
     tasks.value = []
   } finally {
     loading.value = false
+    // 有活跃任务时启动轮询
+    startStatusPolling()
+  }
+}
+
+// 加载用户月度额度
+async function loadUserUsage() {
+  const loginName = chatStore.loginName || 'shanghai'
+  if (!loginName) return
+  try {
+    userUsage.value = await getMonthlyCompletedCount(loginName)
+  } catch {
+    // 加载失败不阻塞
   }
 }
 
@@ -367,6 +390,68 @@ function syncRunningTasks(backendTasks: UserHistoryItem[]) {
 
 onMounted(() => {
   loadHistory()
+  loadUserUsage()
+})
+
+// 后台任务数变化时刷新任务列表和额度
+watch(() => chatStore.pendingTaskCount, (count, oldCount) => {
+  if (count !== oldCount) {
+    loadHistory()
+    loadUserUsage()
+  }
+})
+
+// 每10秒轮询排队任务获取最新位次
+let statusPollTimer: ReturnType<typeof setInterval> | null = null
+
+async function pollPendingPositions() {
+  const list = tasks.value
+  if (!list) return
+
+  const pendingTasks = list.filter(t => t.status === 'pending')
+  if (pendingTasks.length === 0) {
+    stopStatusPolling()
+    return
+  }
+
+  for (const task of pendingTasks) {
+    try {
+      const info = await getTaskStatus(task.task_id)
+      const idx = list.findIndex(t => t.task_id === task.task_id)
+      if (idx === -1 || !list[idx]) continue
+
+      // 更新排队位次
+      list[idx].queue_position = info.queue_position
+
+      // pending→running 刷新完整列表（running 状态变更由 watch(pendingTaskCount) 处理）
+      if (info.status !== 'pending') {
+        loadHistory()
+        return
+      }
+    } catch {
+      // 单个任务查询失败不影响其他任务
+    }
+  }
+}
+
+function startStatusPolling() {
+  stopStatusPolling()
+  const hasPending = tasks.value?.some(t => t.status === 'pending')
+  if (!hasPending) return
+  statusPollTimer = setInterval(() => {
+    pollPendingPositions()
+  }, 10000)
+}
+
+function stopStatusPolling() {
+  if (statusPollTimer !== null) {
+    clearInterval(statusPollTimer)
+    statusPollTimer = null
+  }
+}
+
+onUnmounted(() => {
+  stopStatusPolling()
 })
 
 // 格式时间
@@ -542,6 +627,34 @@ function switchSubTab(key: string) {
 
 .sub-tab:hover:not(.active) {
   background: #eef1f5;
+}
+
+/* 月度额度显示条 */
+.quota-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  margin: 10px 0 0;
+  background: #f8f9ff;
+  border: 1px solid #e8e8ff;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #555;
+  flex-shrink: 0;
+}
+
+.quota-item b {
+  color: #8783F7;
+  font-weight: 600;
+}
+
+.quota-sep {
+  color: #ddd;
+}
+
+.quota-low b {
+  color: #e13e3e;
 }
 
 /* 可滚动列表区域 */
@@ -854,6 +967,17 @@ function switchSubTab(key: string) {
   font-size: 12px;
   color: #409eff;
   white-space: nowrap;
+}
+
+/* 排队位次按钮 - 禁止变色，防止误以为可点击 */
+.queue-pos-btn {
+  cursor: default !important;
+}
+.queue-pos-btn:hover .view-text {
+  color: #409eff !important;
+}
+.queue-pos-btn:hover {
+  background: transparent !important;
 }
 
 /* 取消运行中任务的按钮 */
