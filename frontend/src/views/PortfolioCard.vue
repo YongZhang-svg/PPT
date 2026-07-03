@@ -801,8 +801,8 @@ function switchSubTab(key: string) {
 }
 
 .status-badge.failed {
-  background: #ffe0e0;
-  color: #e13e3e;
+  background: #f0f0f0;
+  color: #999;
 }
 
 .status-badge.pending {

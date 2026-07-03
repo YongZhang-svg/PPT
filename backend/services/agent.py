@@ -517,18 +517,7 @@ class AgentService:
         count_3 = 0
         last_log = None
 
-        max_wait_time = 30
-        wait_start = time.time()
-        logger.info(f"[monitor_preview] Waiting for WebSocket connection for task {task_id}")
-        
-        # 等待 WebSocket 连接建立
-        while ws_task_id not in self.ws_manager.active_connections:
-            if time.time() - wait_start > max_wait_time:
-                logger.warning(f"[monitor_preview] WebSocket connection not established within {max_wait_time}s for task {task_id}, exiting monitor")
-                return
-            await asyncio.sleep(1)
-        
-        logger.info(f"[monitor_preview] WebSocket connection established for task {task_id}")
+        logger.info(f"[monitor_preview] Starting preview monitor for task {task_id}")
         
         try:
             await asyncio.sleep(3)  # 等待 agent 真正开始执行

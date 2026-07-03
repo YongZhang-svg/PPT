@@ -465,6 +465,7 @@ async def delete_task(
         raise HTTPException(404, "Task not found")
 
     was_running = task.get("status") == "running"
+    was_active = task.get("status") in ("running", "pending")
     model = task.get("model", "GLM-5.1")
 
     # 如果任务正在运行，先杀死子进程
@@ -488,7 +489,7 @@ async def delete_task(
         detail_msg = "已取消"
 
     # 统一处理：先拾取，再重算位置并广播
-    if was_running:
+    if was_active:
         await _pickup_all_pending_tasks(model)
         await _recalculate_queue_positions(model)
 

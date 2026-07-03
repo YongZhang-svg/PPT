@@ -380,8 +380,7 @@ export const useChatStore = defineStore('chat', () => {
         // 重连 -> 请求恢复历史消息
         websocket.send(JSON.stringify({ action: 'resume' }))
       } else {
-        // 首次连接 -> 请求历史日志
-        websocket.send(JSON.stringify({ action: 'get_log' }))
+        // 首次连接 -> 请求当前状态
         websocket.send(JSON.stringify({ action: 'get_status' }))
       }
     }
