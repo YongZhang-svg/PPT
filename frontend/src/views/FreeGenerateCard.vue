@@ -3,7 +3,8 @@
     <!-- 阶段1：初始空状态 - 居中输入界面 -->
     <div v-if="uiPhases === 'initial'" class="centered-layout">
       <div class="centered-content">
-          <div class="home-header">
+          <div class="centered-body">
+            <div class="home-header">
             <h1 class="title">
               <img class="title-logo" :src="logoIcon" alt="PPT生成" /> PPT生成
             </h1>
@@ -13,7 +14,8 @@
            <span >⭐只需要输入想法，AI为你构建完整演示文档</span>
             <ChatInput />
         </div> -->
-        <div class="ppt-generate-container">
+          </div>
+          <div class="ppt-generate-container">
             <!-- 标题栏（星星图标） -->
             <div class="generate-title">
               <img class="generate-title-icon" :src="pptGenerateLogo" alt="PPT生成" />
@@ -201,6 +203,7 @@
         width: 110%;
         /* margin: 0 auto; */
         box-sizing: border-box;
+        flex-shrink: 0;
     }
     /* 标题栏样式 */
     
@@ -346,10 +349,19 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 68px;
         width: 780px;
         max-width: 92vw;
-        margin-bottom: 108px;
+        height: 75vh;
+        max-height: 75vh;
+    }
+    
+    .centered-body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 0;
     }
     
     .centered-content :deep(.input-box) {

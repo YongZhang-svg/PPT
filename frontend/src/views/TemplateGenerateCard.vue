@@ -1033,8 +1033,8 @@ onMounted(() => {
         flex-direction: column;
         width: 780px;
         max-width: 92vw;
-        height: 90vh;
-        max-height: 90vh;
+        height: 70vh;
+        max-height: 80vh;
     }
     
     .centered-chat-messages {

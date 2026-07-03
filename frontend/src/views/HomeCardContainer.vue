@@ -108,12 +108,12 @@
       </div>
 
       <!-- 自由生成页面 -->
-      <div v-if="currentActiveKey === 'freeGenerate'">
+      <div v-if="currentActiveKey === 'freeGenerate'" class="page-view">
         <FreeGenerateCard ref="freeGenerateRef"/>
       </div>
 
       <!-- 模板生成页面 -->
-      <div v-if="currentActiveKey === 'templateGenerate'">
+      <div v-if="currentActiveKey === 'templateGenerate'" class="page-view">
         <TemplateGenerateCard 
         @isChatOpenChange="handleisChatOpenChange"/>
       </div>
@@ -409,7 +409,7 @@
         padding: 16px 0;
         position: absolute;
         left: 24px;
-        top: 15%;
+        top: 30%;
         z-index: 10;
     }
 
@@ -593,6 +593,20 @@
          overflow: hidden;
         display: flex;
         flex-direction: column;
+    }
+
+    .page-view {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .home-page {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
     }
 
     .home-header {
