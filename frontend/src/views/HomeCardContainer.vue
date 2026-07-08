@@ -567,10 +567,6 @@ async function loadUserUsage() {
         color: #8b5cf6;
     }
 
-    .sidebar-item.disabled:not(.active) .icon-wrapper,
-    .sidebar-item.disabled:not(.active):hover .icon-wrapper {
-        /* background: transparent; */
-    }
 
     .sidebar-item.disabled .icon-wrapper,
     .sidebar-item.disabled .label {
