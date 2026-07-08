@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    width="400px"
+    width="500px"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
     :show-close="false"
@@ -19,6 +19,9 @@
       <div class="queue-hint">
         请耐心等待，轮到您时会自动开始生成
       </div>
+	    <div class="queue-full-hint">
+        当前模型 <span class="model-name">{{chatStore.currentModel}}</span> 已满载，请排队等待或切换其他模型
+      </div>
     </div>
     <template #footer>
       <div class="dialog-footer">
@@ -34,7 +37,7 @@ import { computed } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import queueIcon from '@/assets/queue.png'
-
+import { getRunningCount } from '@/api/presentation'
 const chatStore = useChatStore()
 
 const visible = computed({
@@ -60,6 +63,13 @@ async function handleCancel() {
 function handleBackgroundQueue() {
   chatStore.dismissQueueDialog()
   ElMessage.success('排队任务已转入后台')
+  const loginName = chatStore.loginName || 'shanghai'
+  const resp = getRunningCount(loginName).then(resp => {
+  chatStore.pendingTaskCount = resp.count ?? 0
+  console.log(chatStore.pendingTaskCount) 
+})
+
+
 }
 </script>
 
@@ -69,6 +79,13 @@ function handleBackgroundQueue() {
   align-items: center;
   gap: 8px;
   font-size: 18px;
+  font-weight: bold;
+}
+
+.queue-full-hint {
+  margin-top: 20px;
+  color: #000000;
+  font-size: 16px;
   font-weight: bold;
 }
 
@@ -96,6 +113,12 @@ function handleBackgroundQueue() {
 .queue-hint {
   color: #909399;
   font-size: 14px;
+}
+
+.model-name{
+  font-size: 24px;
+  font-weight: bold;
+  color: #409eff; 
 }
 
 .dialog-footer {

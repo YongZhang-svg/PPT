@@ -12,7 +12,7 @@
         <el-select v-model="settings.numPages" style="width: 100%">
           <el-option label="Auto (自动)" value="auto" />
           <el-option
-            v-for="i in 30"
+            v-for="i in 15"
             :key="i"
             :label="`${i} 页`"
             :value="String(i)"

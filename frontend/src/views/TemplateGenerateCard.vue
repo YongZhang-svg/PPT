@@ -48,7 +48,6 @@
                     class="template-card"
                     @mouseenter="hoveredCardIndex = index"
                     @mouseleave="hoveredCardIndex = -1"
-                    @click.stop="useTemplateCard(template)"
                 >
                     <div class="template-cover">
                     <!-- 封面取PPT第一页图片 -->
@@ -60,18 +59,16 @@
                         @click.stop="openPptPreview(template)"
                     ><svg t="1778050713479" class="preview-icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="5613" width="200" height="200">
                         <path d="M512 731.428571c162.377143 0 289.938286-64 386.194286-161.206857l2.486857-2.486857c30.939429-31.158857 42.130286-43.739429 48.64-55.222857-6.436571-12.214857-18.139429-25.526857-44.982857-52.662857l-6.070857-6.070857C802.157714 356.790857 674.084571 292.571429 512 292.571429c-160.914286 0-290.377143 64.658286-387.145143 161.426285C86.454857 492.397714 73.142857 510.171429 73.142857 512c0 1.828571 13.312 19.602286 51.712 58.002286C222.354286 667.428571 350.134857 731.428571 512 731.428571z m0 73.142858c-220.16 0-365.714286-109.714286-438.857143-182.857143C36.571429 585.142857 0 548.571429 0 512s36.571429-73.142857 73.142857-109.714286C146.285714 329.142857 293.156571 219.428571 512 219.428571c220.452571 0 365.714286 109.714286 438.125714 182.857143 35.84 36.059429 73.874286 73.142857 73.874286 109.714286s-37.302857 72.923429-73.874286 109.714286C877.714286 694.857143 732.891429 804.571429 512 804.571429z m0-219.428572a73.142857 73.142857 0 1 0 0-146.285714 73.142857 73.142857 0 0 0 0 146.285714z m0 73.142857a146.285714 146.285714 0 1 1 0-292.571428 146.285714 146.285714 0 0 1 0 292.571428z" fill="#8C8E90" p-id="5614"></path></svg>
-                                    
+                   
                         预览
                     </div>
                     </div>
                     <div class="template-name">{{ template.name }}</div>
-                    <div class="tag-row">
-                        <span class="template-tag">{{ template.tag }}</span>
-                        <span class="use-template-btn" @click.stop="useTemplateCard(template)">使用此模板</span>
-                    </div>
+                    <div class="template-tag">{{ template.tag }}</div>
                     <div class="template-info">
                     <span><img :src="pageNumIcon" alt="页数" class="template-icon" />{{ template.pageNum }}页</span>
-                    <span>{{ template.createTime }}</span>
+                    <span><img :src="portfolioIcon" alt="个人空间" class="template-icon" />{{ template.createTime }}</span>
+                    <button class="btn-use" @click="useTemplate(template)">使用此模板</button>
                     </div>
                 </div>
                 </div>
@@ -125,7 +122,6 @@
                     <!-- 底部按钮（完全保留取消/使用此模板） -->
                     <div class="modal-footer">
                     <button class="btn-cancel" @click="closeModal">取消</button>
-                    <button class="btn-use" @click="useTemplate">使用此模板</button>
                     </div>
                 </div>
                 </div>
@@ -150,15 +146,11 @@
             <!-- 左右分栏 -->
             <div class="main-content">
             <div class="left-panel">
-                <div class="template-header" v-if="selectedTemplateName">
-                    <span class="template-header-label">当前模板：</span>
-                    <span class="template-header-name">{{ selectedTemplateName }}</span>
-                </div>
                 <div class="chat-area">
                 <ChatMessages />
                 </div>
                 <div class="input-area">
-                <ChatInput ref="chatInputRef2" @ready="onChildReady"/>
+                <ChatInput ref="chatInputRef2" @ready="set_ref2_template"/>
                 </div>
             </div>
     
@@ -204,7 +196,33 @@
     import bocomm2 from '@/assets/ppt/bocomm2.jpg'
     import bocomm3 from '@/assets/ppt/bocomm3.jpg'
     import bocomm4 from '@/assets/ppt/bocomm4.jpg'
+    // import InternalTraining1 from '@/assets/ppt/InternalTraining/InternalTraining1.png'
+    // import InternalTraining2 from '@/assets/ppt/InternalTraining/InternalTraining2.png'
+    // import InternalTraining3 from '@/assets/ppt/InternalTraining/InternalTraining3.png'
+    // import InternalTraining4 from '@/assets/ppt/InternalTraining/InternalTraining4.png'
+    // import InternalTraining5 from '@/assets/ppt/InternalTraining/InternalTraining5.png'
+
+    // import DataOperation1 from '@/assets/ppt/DataOperation/DataOperation1.png'
+    // import DataOperation2 from '@/assets/ppt/DataOperation/DataOperation2.png'
+    // import DataOperation3 from '@/assets/ppt/DataOperation/DataOperation3.png'
+    // import DataOperation4 from '@/assets/ppt/DataOperation/DataOperation4.png'
+    // import DataOperation5 from '@/assets/ppt/DataOperation/DataOperation5.png'
+
+    // import ProjectProposal1 from '@/assets/ppt/ProjectProposal/ProjectProposal1.png'
+    // import ProjectProposal2 from '@/assets/ppt/ProjectProposal/ProjectProposal2.png'
+    // import ProjectProposal3 from '@/assets/ppt/ProjectProposal/ProjectProposal3.png'
+    // import ProjectProposal4 from '@/assets/ppt/ProjectProposal/ProjectProposal4.png'
+
+    // import MarketingPresentation1 from '@/assets/ppt/MarketingPresentation/MarketingPresentation1.png'
+    // import MarketingPresentation2 from '@/assets/ppt/MarketingPresentation/MarketingPresentation2.png'
+    // import MarketingPresentation3 from '@/assets/ppt/MarketingPresentation/MarketingPresentation3.png'
+    // import MarketingPresentation4 from '@/assets/ppt/MarketingPresentation/MarketingPresentation4.png'
+    // import MarketingPresentation5 from '@/assets/ppt/MarketingPresentation/MarketingPresentation5.png'
     import pageNumIcon from '@/assets/icons/模板页数.png'
+    import portfolioIcon from '@/assets/icons/个人空间.png'
+
+    import pptGenerateLogo from '@/assets/icons/ppt生成logo.png'
+
     const chatStore = useChatStore()
     const {
         slidePreviews,
@@ -225,6 +243,16 @@
         if (slidePreviews.value.length === 0) return 'chatting'
         return 'previewing'
     })
+
+    // 模板 key 到显示名称的映射
+    const templateNameMap: Record<string, string> = {
+        'v2_bocom': '营销宣讲',
+        'bocomm': '总行规划报告',
+        'v3_bocom':'内部培训',
+        'v4_bocom':'项目方案',
+        'v5_bocom':'数据经营',
+        'party':'党建办公'
+    }
     const settings = ref({
             numPages: 'auto',
             convertType: 'freeform',
@@ -279,7 +307,6 @@
     }
     const currTemplate = ref<Template>({}) // 当前预览的模板
     const currPage = ref(0) // 当前预览页码
-    const selectedTemplateName = ref('') // 已选择的模板名称
  
     // 修复:监听messages变化,当清空聊天时重置isChatOpen
     watch(messages, (newMessages) => {
@@ -296,13 +323,46 @@
         createTime: '2026-05-07',
         pptPages: [party1, party2, party3]
     }, {
-        name: '科技赋能年中汇报',
-        tag: '汇报',
+        name: '总行规划报告',
+        tag: '汇报', // 必须和subTabs里的key（bocomm对应的name）一致
         key: 'bocomm',
         pageNum: 4,
         createTime: '2026-05-07',
         pptPages: [bocomm1, bocomm2,bocomm3,bocomm4]
-    }])
+    },
+    // {
+    //    name: '营销宣讲',
+    //    tag: '汇报',
+    //    key: 'v2_bocom',
+    //    pageNum: 5,
+    //    createTime: '2026-05-07',
+    //    pptPages: [MarketingPresentation1, MarketingPresentation2, MarketingPresentation3,MarketingPresentation4,MarketingPresentation5]
+    // }, 
+    // {
+    //    name: '内部培训',
+    //    tag: '汇报',
+    //    key: 'v3_bocom',
+    //    pageNum: 5,
+    //    createTime: '2026-05-07',
+    //    pptPages: [InternalTraining1, InternalTraining2, InternalTraining3,InternalTraining4,InternalTraining5]
+    // }, 
+    // {
+    //    name: '项目方案',
+    //    tag: '汇报',
+    //    key: 'v4_bocom',
+    //    pageNum: 4,
+    //    createTime: '2026-05-07',
+    //    pptPages: [ProjectProposal1, ProjectProposal2, ProjectProposal3,ProjectProposal4]
+    // }, 
+    // {
+    //    name: '数据经营',
+    //    tag: '汇报',
+    //    key: 'v5_bocom',
+    //    pageNum: 5,
+    //    createTime: '2026-05-07',
+    //    pptPages: [DataOperation1, DataOperation2, DataOperation3,DataOperation4,DataOperation5]
+    // }
+])
 
     // 服务端按权限过滤后返回的可用模板 key 集合
     const accessibleTemplateKeys = computed<Set<string>>(() => {
@@ -337,10 +397,15 @@
         
     const onChildReady =() =>{
         console.log("settings.value.template",settings.value.template,childRef.value)
-        if(chatInputRef1.value){
-            chatInputRef1.value.updateTemplate(settings.value.template);
+        if(childRef.value){
+            console.log("settings.value.template",settings.value.template)
+            childRef.value.updateTemplate(settings.value.template);
         }
+    }
+    const set_ref2_template =() =>{
+        console.log("settings.value.template",settings.value.template,chatInputRef2.value)
         if(chatInputRef2.value){
+            console.log("settings.value.template",settings.value.template)
             chatInputRef2.value.updateTemplate(settings.value.template);
         }
     }
@@ -373,38 +438,34 @@
     }
 
     // 使用此模板（你可替换成自己的业务逻辑）
-    const useTemplate = async() => {
-        console.log("currTemplate.value.key", currTemplate.value.key)
+    const useTemplate = async(template: Template) => {
+        console.log("filteredTemplates", filteredTemplates.value)
+        console.log("template.value.key", template)
         isChatOpen.value = true
-        settings.value.template = currTemplate.value.key ?? '';
-        selectedTemplateName.value = currTemplate.value.name || ''
-        emit('templateSelected', currTemplate.value.name || '')
+        settings.value.template = template.key ?? '';
+        // childRef.value.updateTemplate( settings.value.template ),
+
+        // await chatStore.sendMessage("", [], settings.value, true); // true表示使用模板
+
+        chatStore.numPages = ''
+        emit('isChatOpenChange', true, templateNameMap[settings.value.template] || '模板生成')
         closeModal() // 可选：使用后关闭弹窗
     }
 
-    // 直接使用模板（从卡片点击）
-    const useTemplateCard = (template: Template) => {
-        isChatOpen.value = true
-        settings.value.template = template.key ?? ''
-        selectedTemplateName.value = template.name || ''
-        emit('templateSelected', template.name || '')
-    }
-
       // 1. 定义要触发的事件
-    const emit = defineEmits(['isChatOpenChange', 'templateSelected'])
+    const emit = defineEmits(['isChatOpenChange'])
 
     // 2. 监听子组件值变化，主动通知父组件
     watch(
     () => isChatOpen.value, // 监听目标值
     (newVal) => {
+        if(!newVal){
             emit('isChatOpenChange', newVal) // 触发事件，传递新值
+        }
     }
     )
 onMounted(() => {
     chatStore.loadTemplates()
-    // 每次进入页面时重置模型和页数选择
-    chatStore.currentModel = 'GLM-5.1'
-    chatStore.numPages = 'auto'
   })
 </script>
 
@@ -545,7 +606,6 @@ onMounted(() => {
     
     .template-card:hover {
         box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
-        cursor: pointer;
     }
     
     .template-cover {
@@ -597,32 +657,13 @@ onMounted(() => {
     
     .template-tag {
         font-size: 12px;
+        /* color: #999; */
+        margin-bottom: 8px;
         background: #f5f5f5;
         display: inline-block;
-        padding: 3px 20px;
+        padding: 2px 8px;
         border-radius: 8px;
-    }
-    
-    /* 标签与使用此模板按钮行 */
-    .tag-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 8px;
-    }
-    
-    /* 使用此模板按钮 */
-    .use-template-btn {
-        background: #0067de;
-        color: #fff;
-        font-size: 12px;
-        padding: 4px 12px;
-        border-radius: 4px;
-        cursor: pointer;
-        white-space: nowrap;
-    }
-    .use-template-btn:hover {
-        background: #0056b3;
+        padding: 3px 20px;
     }
     
     .template-name {
@@ -663,26 +704,6 @@ onMounted(() => {
         font-size: 14px;
         color: #666;
         padding-bottom: 10px;
-    }
-    
-    /* 模板头部栏 */
-    .template-header {
-        padding: 10px 16px;
-        background: #fff;
-        border-bottom: 1px solid #e8e8e8;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-shrink: 0;
-    }
-    .template-header-label {
-        color: #666;
-        font-size: 14px;
-    }
-    .template-header-name {
-        color: #0067de;
-        font-weight: 600;
-        font-size: 14px;
     }
     /* 滚动条样式 */
     
@@ -826,13 +847,13 @@ onMounted(() => {
     }
     
     .btn-use {
-        padding: 8px 20px;
+        padding: 4px 10px;
         background: #0067de;
         color: #fff;
         border: none;
         border-radius: 4px;
         cursor: pointer;
-        font-size: 14px;
+        font-size: 12px;
     }
     /* ============ 全局容器 ============ */
     
@@ -884,6 +905,12 @@ onMounted(() => {
         font-family: "Microsoft YaHei", sans-serif;
     }
     /* CSS绘制魔法棒图标（替代SVG） */
+    
+    .generate-title-icon {
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
+    }
     
     .magic-icon {
         width: 18px;

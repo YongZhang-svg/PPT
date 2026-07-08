@@ -73,7 +73,7 @@ export async function startGeneration(data: FormData, _loginName?: string, model
     headers: {
       'Content-Type': 'multipart/form-data',
     },
-    timeout: 60000,
+    timeout: 600000,
   })
   
   return {
@@ -89,7 +89,7 @@ export async function startGeneration(data: FormData, _loginName?: string, model
  */
 export async function getTaskStatus(taskId: string): Promise<TaskStatusResponse> {
   const response: any = await api.get(`/tasks/${taskId}`)
-
+  
   return {
     task_id: response.task_id,
     status: response.status,
@@ -172,10 +172,11 @@ export async function getRunningCount(loginName: string): Promise<{ count: numbe
   return api.get(`/tasks/user/${loginName}/running-count`)
 }
 
+
 /**
  * 获取用户当月 completed 任务数
  */
-export async function getMonthlyCompletedCount(loginName: string): Promise<{ used: number; remaining: number; limit: number; login_name: string; user_name: string; linked_org_name: string }> {
+export async function getMonthlyCompletedCount(loginName: string): Promise<{ used: number; remaining: number; limit: number; login_name: string; user_name: string;linked_org_name: string }> {
   return api.get(`/tasks/user/${loginName}/monthly-completed`)
 }
 

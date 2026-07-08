@@ -25,4 +25,9 @@ import HomeCardContainer from '@/views/HomeCardContainer.vue'
   width: 100vw;
   overflow: hidden;
 }
+
+.model-select-popper {
+  min-width: 230px !important;
+  width: auto !important;
+}
 </style>

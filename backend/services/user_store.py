@@ -231,6 +231,18 @@ class UserStore:
                 updates = []
                 params = []
                 if monthly_limit is not None:
+                    if remaining_this_month is None:
+                        # 仅修改总额时，按差值调整剩余额度，保持已用量不变
+                        cur.execute(
+                            "SELECT monthly_limit, remaining_this_month FROM user_usage WHERE login_name = %s",
+                            (login_name,)
+                        )
+                        old = cur.fetchone()
+                        if old:
+                            delta = monthly_limit - old["monthly_limit"]
+                            new_remaining = max(0, old["remaining_this_month"] + delta)
+                            updates.append("remaining_this_month = %s")
+                            params.append(new_remaining)
                     updates.append("monthly_limit = %s")
                     params.append(monthly_limit)
                 if remaining_this_month is not None:

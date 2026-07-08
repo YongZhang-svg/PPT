@@ -33,3 +33,13 @@ declare module '*.vue' {
   const component: DefineComponent<{}, {}, any>
   export default component
 }
+
+declare module '*.pdf?url' {
+  const src: string
+  export default src
+}
+
+declare module '*.pdf' {
+  const src: string
+  export default src
+}

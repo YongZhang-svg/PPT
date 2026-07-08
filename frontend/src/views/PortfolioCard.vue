@@ -26,13 +26,14 @@
           >
             {{ tab.name }}
           </div>
+          <!-- <span class="storage-tip"><img :src="tipIcon" class="tip-icon" />温馨提示：每份PPT的保存时间为1个月</span> -->
         </div>
       </div>
     </div>
 
     <!-- 月度额度显示 -->
     <div v-if="activeMainTab === 'portfolio' && userUsage" class="quota-bar">
-      <span class="quota-item">总额：<b>{{ userUsage.limit }}</b>次</span>
+      <span class="quota-item">本月总额：<b>{{ userUsage.limit }}</b>次</span>
       <span class="quota-sep">|</span>
       <span class="quota-item">已用：<b>{{ userUsage.used }}</b>次</span>
       <span class="quota-sep">|</span>
@@ -178,13 +179,6 @@
         <div class="modal-content">
           <div class="modal-title">
             {{ previewTask?.prompt || 'PPT预览' }}
-            <a
-              v-if="previewTask?.file_url"
-              :href="previewTask.file_url"
-              target="_blank"
-              class="download-btn"
-              title="下载PPT"
-            >⬇️ 下载</a>
           </div>
 
           <div class="preview-main">
@@ -237,6 +231,7 @@ import type { UserHistoryItem } from '@/types'
 import downloadIcon from '@/assets/download.png'
 import deleteIcon from '@/assets/icons/删除.png'
 import cancelIcon from '@/assets/icons/暂停.png'
+// import tipIcon from '@/assets/提示.png'
 
 const chatStore = useChatStore()
 const emit = defineEmits<{ (e: 'navigate', page: string): void }>()
@@ -285,7 +280,7 @@ const tasks = ref<UserHistoryItem[]>([])
 const userUsage = ref<{ used: number; remaining: number; limit: number; login_name: string; user_name: string; linked_org_name: string } | null>(null)
 
 // 分页
-const pageSize = 6
+const pageSize = 5
 const currentPage = ref(1)
 
 // 按状态筛选
@@ -594,7 +589,25 @@ function switchSubTab(key: string) {
 
 .sub-tab-group {
   display: flex;
+  align-items: center;
   gap: 40px;
+}
+
+.storage-tip {
+  margin-left: auto;
+  font-size: 14px;
+  color: #666;
+  background: #FFF7D6;
+  padding: 4px 12px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tip-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .sub-tab {

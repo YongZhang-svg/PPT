@@ -37,7 +37,7 @@
         <el-option label="DeepSeek-V4-Flash" value="DeepSeek-V4-Flash">
           <span style="display: flex; justify-content: space-between; width: 100%;">
           <span>DeepSeek-V4-Flash</span>
-          <span style="color: #999;">速度快</span>
+          <span style="color: #999;"></span>
           </span>
         </el-option>
       </el-select>
@@ -68,8 +68,9 @@
           <template #content>
             <!-- 提示框内容：两行提示文字 -->
             <div class="upload-tooltip-content">
-              <div>1、请勿上传涉密文件</div>
-              <div>2、暂不支持图片解析</div>
+              <div>1、文件大小<10MB</div>
+              <div>2、请勿上传涉密文件</div>
+              <div>3、暂不支持图片解析与识别</div>
             </div>
           </template>
           <!-- 原上传触发区域，被tooltip包裹 -->
@@ -90,7 +91,8 @@
         <img :src="sendIcon" alt="发送" class="send-icon" />
       </button>
       <button
-       v-if="chatStore.isGenerating && !chatStore.backgroundQueue" class="cancel-btn"
+       v-if="chatStore.isGenerating && !chatStore.backgroundQueue"
+        class="cancel-btn"
         @click="handleCancel"
       >
         <!-- <svg t="1778231132323" class="cancel-icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="12904" width="200" height="200"><path d="M512 158.254545c198.749091 0 360.727273 161.978182 360.727273 360.727273S710.749091 879.709091 512 879.709091s-360.727273-161.978182-360.727273-360.727273S313.250909 158.254545 512 158.254545m0-62.836363c-233.658182 0-423.563636 189.44-423.563636 423.098182s189.44 423.563636 423.563636 423.563636 423.563636-189.44 423.563636-423.563636-189.905455-423.098182-423.563636-423.098182z" fill="#0067de" p-id="12905"></path><path d="M344.436364 351.418182m55.389091 0l224.34909 0q55.389091 0 55.389091 55.389091l0 224.349091q0 55.389091-55.389091 55.389091l-224.34909 0q-55.389091 0-55.389091-55.389091l0-224.349091q0-55.389091 55.389091-55.389091Z" fill="#0067de" p-id="12906"></path></svg> -->

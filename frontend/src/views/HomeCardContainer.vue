@@ -13,25 +13,18 @@
         @click="!item.disabled && handleNavClick(item.key)"
         :style="{ cursor: item.disabled ? 'not-allowed' : 'pointer' }"
       >
+        <span v-if="item.key === 'portfolio' && currentActiveKey !== 'portfolio' && pendingTaskCount > 0" class="badge">{{ pendingTaskCount }}</span>
+        <div v-if="item.key === 'portfolio' && currentActiveKey !== 'portfolio' && pendingTaskCount > 0" class="tip-pop">
+          <div class="tip-content">
+            <span class="tip-text">PPT正在生成中</span>
+            <span class="tip-link">点击查看</span>
+          </div>
+          <img :src="resumeIcon" class="loading-dot" />
+        </div>
         <span class="icon-wrapper">
           <img class="icon" :src="currentActiveKey === item.key ? item.chooseIcon : item.icon" :alt="item.label" />
         </span>
         <span class="label">{{ item.label }}</span>
-        <!-- 个人空间后台任务数小标与悬浮窗 -->
-        <template v-if="item.key === 'portfolio'">
-          <span
-            v-if="pendingTaskCount > 0"
-            class="task-badge"
-            @click.stop="toggleTooltip()">{{ pendingTaskCount }}</span>
-          <div
-            v-if="showTooltip && pendingTaskCount > 0"
-            class="task-tooltip"
-          >
-            {{ pendingTaskCount }}个PPT生成中
-            <img :src="resumeIcon" class="tooltip-spinner" />
-            <span class="tooltip-close" @click.stop="hideTooltip()">×</span>
-          </div>
-        </template>
       </div>
     </div>
 
@@ -43,6 +36,7 @@
       <!-- 首页 -->
       <div v-if="currentActiveKey === 'home'" class="home-page">
         <div class="home-header">
+          <div class="quota-tip"><span>本月已用 </span><span> {{ userUsage?.used ?? 0}}/{{userUsage?.limit ?? 0 }} 次<span class="quota-divider">|</span>剩余 </span><span class="quota-remaining">{{userUsage?.remaining ?? 0 }}</span><span> 次</span></div>
           <h1 class="title">
             <img class="title-logo" :src="logoIcon" alt="PPT生成" /> PPT生成
           </h1>
@@ -70,6 +64,7 @@
 
           <!-- 模板生成卡片 -->
           <div class="card template-generate-card" @mouseenter="showBtn('template')" @mouseleave="hideBtn" @click="handleCardClick('templateGenerate')">
+            <!-- <img :src="recommendIcon" class="recommend-tag" /> -->
             <div class="card-icon-wrap">
               <img class="card-icon" :src="templateModuleIcon" alt="模板生成模块" />
             </div>
@@ -105,22 +100,30 @@
             </div>
           </div>
         </div>
+
+        <div class="qq-group-corner">
+          <a class="doc-link" :href="operationDocUrl" download>操作手册</a >
+          <span class="separator"></span>
+          <span class="line2">答疑群：2239267542</span>
+        </div>
       </div>
 
+      
+    
       <!-- 自由生成页面 -->
-      <div v-if="currentActiveKey === 'freeGenerate'" class="page-view">
+      <div v-if="currentActiveKey === 'freeGenerate'">
         <FreeGenerateCard ref="freeGenerateRef"/>
       </div>
 
       <!-- 模板生成页面 -->
-      <div v-if="currentActiveKey === 'templateGenerate'" class="page-view">
+      <div v-if="currentActiveKey === 'templateGenerate'">
         <TemplateGenerateCard 
         @isChatOpenChange="handleisChatOpenChange"/>
       </div>
 
       <!-- 个人空间页面 -->
       <div v-if="currentActiveKey === 'portfolio'">
-        <PortfolioCard @navigate="handleNavigate"/>
+        <PortfolioCard ref="portfolioRef" @navigate="handleNavigate"/>
       </div>
     </div>
   </div>
@@ -163,12 +166,16 @@
     import portfolioIcon from '@/assets/icons/个人空间模块.png'
     import personalTemplateIcon from '@/assets/icons/个人模板.png'
     import portfolioTemplateIcon from '@/assets/icons/个人空间首页.png'
+    import operationDocUrl from '@/assets/PPT生成操作手册.pdf?url'
     import resumeIcon from '@/assets/icons/缓冲.png'
+    // import recommendIcon from '@/assets/推荐.png'
     import { ElMessage } from 'element-plus'
+    import { getMonthlyCompletedCount } from '@/api/presentation'
 
     const freeGenerateRef = ref()
+    const portfolioRef = ref()
     const text = ref('')
-    const showTooltip = ref(false)
+    const userUsage = ref<{ used: number; remaining: number; limit: number; login_name: string; user_name: string; linked_org_name: string } | null>(null)
     const chatStore = useChatStore()
     const {
         slidePreviews,
@@ -177,13 +184,6 @@
         pendingTaskCount,
         messages
     } = storeToRefs(chatStore)
-
-    // 有后台任务时默认显示悬浮窗
-    watch(pendingTaskCount, (count) => {
-        if (count > 0) {
-            showTooltip.value = true
-        }
-    })
     type UIPhase = 'initial' | 'chatting' | 'previewing'
     const uiPhase = computed < UIPhase > (() => {
         if (messages.value.length === 0) return 'initial'
@@ -219,6 +219,15 @@
         }]
     })
 
+async function loadUserUsage() {
+  const loginName = chatStore.loginName || 'shanghai'
+  if (!loginName) return
+  try {
+    userUsage.value = await getMonthlyCompletedCount(loginName)
+  } catch (e) {
+    console.error('Failed to load user usage:', e)
+  }
+}
     const currentActiveKey = ref('home')
     const hoveredCard = ref('')
     const isChatOpen = ref(false)
@@ -234,8 +243,9 @@
             text.value='个人空间'
         }
         isChatOpen.value = false
-        chatStore.clearChat()
+        chatStore.clearChat();
         currentActiveKey.value = key
+        chatStore.numPages = ''
     }
 
     const showBtn = (cardKey: string) => {
@@ -260,6 +270,7 @@
         }else if (pageKey === 'portfolio'){
             text.value='个人空间'
         }
+        chatStore.numPages = ''
     }
 
      const goback = () => {
@@ -271,7 +282,7 @@
                 // 从个人空间查看进度跳转来的，返回个人空间
                 currentActiveKey.value = 'portfolio'
                 text.value = '个人空间'
-                chatStore.clearChat()
+                chatStore.clearChat();
                 return
             }
             text.value='自由生成'
@@ -283,14 +294,14 @@
         }else if (currentActiveKey.value === 'portfolio'){
             currentActiveKey.value = 'home'
         }
-       chatStore.clearChat()
+       chatStore.clearChat();
     }
 
-    const handleisChatOpenChange = (newIsOpenChat: boolean)=> {
+    const handleisChatOpenChange = (newIsOpenChat: boolean, templateName?: string)=> {
         console.log("newIsOpenChat",newIsOpenChat)
         if(newIsOpenChat){
-            console.log("newIsOpenChat",newIsOpenChat)
-            text.value='模板生成'
+            console.log("newIsOpenChat",newIsOpenChat, "templateName", templateName)
+            text.value='当前模板：' + (templateName || '模板生成')
         }
         isChatOpen.value= newIsOpenChat
     }
@@ -301,49 +312,61 @@
         currentActiveKey.value = page
     }
 
-    function hideTooltip() {
-        showTooltip.value = false
-    }
-    function toggleTooltip() {
-        showTooltip.value = !showTooltip.value
+    // 首页提示条 → 跳转到个人空间
+    function goToPortfolio() {
+        currentActiveKey.value = 'portfolio'
+        text.value = '个人空间'
     }
 
-    // 应用挂载时，静默检测运行中任务
+    // 应用挂载时，静默检测运行中任务和排队任务
+    let syncInterval: ReturnType<typeof setInterval> | null = null
     onMounted(async () => {
         const resumed = await chatStore.tryResumeTask()
         if (resumed) {
             console.log('Found pending task, resume banner shown on home page')
         }
+        loadUserUsage()
         // 同步首页任务计数：检查每个 runningTask 的真实后端状态
         syncRunningCount()
-        // 启动轮询：每15秒同步一次后台任务数
-        startPolling()
+        // 页面加载时如果 pendingTaskCount > 0，启动定时器
+        if (chatStore.pendingTaskCount > 0) {
+            startSyncInterval()
+        }
     })
+
+    function startSyncInterval() {
+        if (syncInterval) return
+        syncInterval = setInterval(async () => {
+            await syncRunningCount()
+            if (chatStore.pendingTaskCount === 0 && syncInterval) {
+                clearInterval(syncInterval)
+                syncInterval = null
+                // 刷新个人空间任务状态
+                if (portfolioRef.value) {
+                    portfolioRef.value.loadHistory()
+                }
+            }
+        }, 5000)
+    }
 
     onUnmounted(() => {
-        stopPolling()
+        if (syncInterval) {
+            clearInterval(syncInterval)
+        }
     })
 
-    let pollingTimer: ReturnType<typeof setInterval> | null = null
-
-    function startPolling() {
-        stopPolling()
-        pollingTimer = setInterval(() => {
-            syncRunningCount()
-        }, 15000)
-    }
-
-    function stopPolling() {
-        if (pollingTimer !== null) {
-            clearInterval(pollingTimer)
-            pollingTimer = null
+    // 监听 pendingTaskCount 变化，启动/停止定时器
+    watch(() => chatStore.pendingTaskCount, (newCount) => {
+        if (newCount > 0 && !syncInterval) {
+            startSyncInterval()
         }
-    }
+    })
 
     // 每次进入首页时刷新任务计数（从其他页面导航回来时）
     watch(currentActiveKey, (newKey) => {
         if (newKey === 'home') {
             syncRunningCount()
+            loadUserUsage()
         }
     })
 
@@ -358,8 +381,6 @@
             if (backendCount === 0) {
                 // 所有任务已结束，清空本地状态
                 chatStore.runningTaskIds.forEach(id => chatStore.clearRunningTask(id))
-                // 无任务时停止轮询
-                stopPolling()
             } else if (chatStore.runningTaskIds.length !== backendCount) {
                 // 本地计数与实际不符，以后端为准直接更新横幅计数
                 // 保留 runningTaskIds 供个人空间同步时逐个核对
@@ -372,13 +393,6 @@
             console.warn('Home sync: failed to get running count', e)
         }
     }
-
-    // 新任务开始时重新启动轮询
-    watch(isGenerating, (val) => {
-        if (val) {
-            startPolling()
-        }
-    })
 </script>
 
 <style scoped>
@@ -409,7 +423,7 @@
         padding: 16px 0;
         position: absolute;
         left: 24px;
-        top: 30%;
+        top: 25%;
         z-index: 10;
     }
 
@@ -430,6 +444,76 @@
     
     .sidebar-item:last-child {
         margin-bottom: 0;
+    }
+
+    .sidebar-item .badge {
+        position: absolute;
+        top: -6px;
+        right: -10px;
+        min-width: 20px;
+        height: 20px;
+        background: #409eff;
+        border-radius: 10px;
+        color: #fff;
+        font-size: 12px;
+        font-weight: bold;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 6px;
+        z-index: 100;
+        line-height: 20px;
+    }
+
+    .tip-pop {
+        position: absolute;
+        left: 47px;
+        top: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        min-width: 120px;
+        background: rgba(200, 200, 200, 0.2);
+        border-radius: 20px;
+        font-size: 14px;
+        color: #333;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        z-index: 1;
+    }
+
+    .tip-content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .tip-text {
+        font-size: 12px;
+        color: #000;
+        white-space: nowrap;
+        text-align: center;
+    }
+
+    .tip-link {
+        font-size: 12px;
+        color: #1677ff;
+        cursor: pointer;
+        font-weight: 500;
+        text-align: center;
+    }
+
+    .loading-dot {
+        width: 18px;
+        height: 18px;
+        animation: resume-spin 2s linear infinite;
+        flex-shrink: 0;
+    }
+
+    @keyframes resume-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
     }
 
     .icon-wrapper {
@@ -483,6 +567,11 @@
         color: #8b5cf6;
     }
 
+    .sidebar-item.disabled:not(.active) .icon-wrapper,
+    .sidebar-item.disabled:not(.active):hover .icon-wrapper {
+        /* background: transparent; */
+    }
+
     .sidebar-item.disabled .icon-wrapper,
     .sidebar-item.disabled .label {
         pointer-events: none;
@@ -515,92 +604,18 @@
         visibility: visible;
     }
 
-    /* 个人空间后台任务数小标 */
-    .task-badge {
-        position: absolute;
-        top: 2px;
-        right: 2px;
-        min-width: 16px;
-        height: 16px;
-        padding: 0 5px;
-        background: #f56c6c;
-        color: #fff;
-        font-size: 11px;
-        line-height: 16px;
-        text-align: center;
-        border-radius: 8px;
-        white-space: nowrap;
-        z-index: 20;
-    }
-    
-    /* 个人空间后台任务悬浮提示窗 */
-    .task-tooltip {
-        position: absolute;
-        left: calc(100% + 12px);
-        top: 50%;
-        transform: translateY(-50%);
-        background: linear-gradient(135deg, #e6f4ff, #bae0ff);
-        color: #0067de;
-        font-size: 13px;
-        padding: 8px 16px;
-        border-radius: 8px;
-        white-space: nowrap;
-        z-index: 100;
-        box-shadow: 0 4px 12px rgba(0, 103, 222, 0.3);
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    /* 小三角箭头 */
-    .task-tooltip::before {
-        content: '';
-        position: absolute;
-        right: 100%;
-        top: 50%;
-        transform: translateY(-50%);
-        border: 6px solid transparent;
-        border-right-color: #e6f4ff;
-    }
-    /* 关闭按钮 */
-    .tooltip-close {
-        cursor: pointer;
-        font-size: 16px;
-        line-height: 1;
-        color: rgba(0, 103, 222, 0.6);
-        transition: color 0.2s;
-    }
-    .tooltip-close:hover {
-        color: #0067de;
-    }
-    /* 旋转图标 */
-    .tooltip-spinner {
-        width: 16px;
-        height: 16px;
-        animation: tooltip-spin 1.2s linear infinite;
-        flex-shrink: 0;
-    }
-    @keyframes tooltip-spin {
-        to { transform: rotate(360deg); }
-    }
-
     .content-area {
         flex: 1;
         height: 100%;
         margin-left: 84px;
         padding: 40px 60px;
         background-color: #f7f8fa;
-         /* overflow-y: hidden; */
-         overflow: hidden;
+        overflow: visible;
         display: flex;
         flex-direction: column;
+        position: relative;
     }
 
-    .page-view {
-        flex: 1;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-    }
 
     .home-page {
         flex: 1;
@@ -612,6 +627,128 @@
     .home-header {
         text-align: center;
         margin-bottom: 60px;
+        position: relative;
+    }
+
+    .quota-divider {
+        margin: 0 8px;
+        color: #ddd;
+    }
+
+    .quota-tip {
+        position: absolute;
+        top: 0;
+        right: 100px;
+        background: #fff;
+        border-radius: 20px;
+        padding: 8px 16px;
+        font-size: 14px;
+        color: #333;
+    }
+
+    .quota-remaining {
+        color: #1677ff;
+    }
+
+    .qq-group-corner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 50px;
+    animation: fadeIn 0.3s ease;
+    gap: 8px;
+    }
+
+    .qq-group-corner .separator {
+    display: inline-block;
+    width: 1px;
+    height: 17px;
+    background-color: #666;
+    vertical-align: middle;
+    margin: 0 8px;
+    }
+
+    .doc-link {
+      font-size: 16px;
+      font-weight: 600;
+      color: #6BA3E8;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-decoration: none;
+    }
+
+    .doc-link:hover {
+        color: #1557b0;
+        text-decoration: underline;
+    }
+
+    .line2 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #666666;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 首页运行中任务提示条 */
+    .resume-banner {
+        display: flex;
+        justify-content: center;
+        margin: -20px auto 30px;
+    }
+    .resume-banner-content {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 22px;
+        background: linear-gradient(135deg, #fff7e6 0%, #fffbe6 100%);
+        border: 1px solid #ffe58f;
+        border-radius: 20px;
+        font-size: 14px;
+        color: #8c6f00;
+        box-shadow: 0 2px 8px rgba(255, 193, 7, 0.15);
+    }
+    .resume-banner-icon {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+    }
+    .resume-icon-img {
+        width: 20px;
+        height: 20px;
+        animation: resume-spin 2s linear infinite;
+    }
+    @keyframes resume-spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+    }
+    .resume-banner-text {
+        white-space: nowrap;
+        font-size: 14px;
+    }
+    .resume-link {
+        color: #1677ff;
+        cursor: pointer;
+        font-weight: 500;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 14px;
+        transition: color 0.2s;
+    }
+    .resume-link:hover {
+        color: #4096ff;
+    }
+    .resume-arrow {
+        transition: transform 0.2s;
+    }
+    .resume-link:hover .resume-arrow {
+        transform: translateX(3px);
     }
 
     .title {
@@ -655,7 +792,7 @@
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
         position: relative;
         transition: transform 0.3s ease;
-        overflow: hidden;
+        overflow: visible;
     }
 
     .card:hover {
@@ -669,6 +806,16 @@
 
     .template-generate-card {
         background: linear-gradient(180deg, #dce9f8 0%, #f7fbff 100%);
+        position: relative;
+    }
+
+    .card .recommend-tag {
+        position: absolute;
+        top: 0px;
+        right: 0px;
+        width: 85px;
+        height: auto;
+        z-index: 10;
     }
 
     .portfolio-card {
@@ -959,6 +1106,7 @@
         position: fixed;
         /* bottom: 35px; */
         /* left: 50%; */
+        left: 284px;
         transform: translateX(-50%);
         font-size: 17px;
         /* color: #2979ff; */
@@ -983,4 +1131,4 @@
 .el-message--light-red .el-message__content {
     color: #dc2626 !important;
 }
-</style>
+</style> 

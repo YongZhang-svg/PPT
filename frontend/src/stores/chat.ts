@@ -381,6 +381,7 @@ export const useChatStore = defineStore('chat', () => {
         websocket.send(JSON.stringify({ action: 'resume' }))
       } else {
         // 首次连接 -> 请求当前状态
+        // websocket.send(JSON.stringify({ action: 'get_log' }))
         websocket.send(JSON.stringify({ action: 'get_status' }))
       }
     }
@@ -396,7 +397,8 @@ export const useChatStore = defineStore('chat', () => {
 
     websocket.onerror = (error) => {
       console.error('WebSocket error:', error)
-      ElMessage.error('WebSocket连接错误')
+      ElMessage.error('网络异常，请刷新页面并进入个人空间查看生成进度')
+      isGenerating.value = false
     }
 
     websocket.onclose = (event) => {
