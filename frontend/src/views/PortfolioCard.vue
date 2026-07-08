@@ -79,7 +79,7 @@
 
             <!-- 中间：提示词 + 日期 -->
             <div class="task-info">
-              <div class="task-prompt" :title="task.prompt">{{ task.prompt || '未命名作品' }}</div>
+              <div class="task-prompt" :title="task.prompt || '未命名作品'">{{ task.prompt || '未命名作品' }}</div>
               <div class="task-meta">
                 <span class="task-date">{{ formatTime(task.created_at) }}</span>
                 <span v-if="task.page_count" class="task-pages">{{ task.page_count }}页</span>
@@ -761,10 +761,15 @@ function switchSubTab(key: string) {
   font-size: 15px;
   color: #333;
   font-weight: 500;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   line-height: 1.4;
+  max-height: 2.8em;
+  word-break: break-word;
 }
 
 .task-meta {
