@@ -23,6 +23,8 @@ from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 
 from ..models.task_models import TaskStatus
+from fastapi import UploadFile
+from .file import save_uploaded_files
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +144,7 @@ class TaskStore:
 
     # ─── CRUD ─────────────────────────────────────────
 
-    def create_task(
+    async def create_task(
         self,
         prompt: str,
         enhanced_prompt: str = None,
@@ -153,9 +155,19 @@ class TaskStore:
         login_name: str = None,
         user_name: str = None,
         linked_org_name: str = None,
+        files: List[UploadFile] = None,
     ) -> Dict:
-        """创建新任务并返回任务数据（使用 12 位短 ID，与旧后端保持一致）"""
+        """创建新任务并返回任务数据（使用 12 位短 ID，与旧后端保持一致）
+        
+        先校验保存上传文件，再创建任务
+        不符合抛出异常，任务不创建
+        """
         task_id = uuid.uuid4().hex[:12]
+        
+        # 先校验并保存文件（不合法则任务不创建）
+        if files:
+            await save_uploaded_files(task_id, files)
+        
         now = time.time()
 
         with self._get_cursor() as cur:

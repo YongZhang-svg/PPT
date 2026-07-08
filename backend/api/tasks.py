@@ -18,7 +18,6 @@ from ..services.task_store import task_store
 from ..services.user_store import user_store
 from ..services.queue import QueueService
 from ..services.prompt import is_valid_ppt_request, build_enhanced_prompt
-from ..services.file import save_uploaded_files
 from ..core.config import settings
 from ..main import worker, queue_service
 
@@ -212,19 +211,16 @@ async def create_task(
 
     logger.info(f"Enhanced prompt length: {len(enhanced_prompt)} chars, model: {model}, login_name: {login_name}")
 
-    # 4. 创建任务（存储原始用户提示词，不带增强内容）
-    task_data = task_store.create_task(
+    # 4. 创建任务（先校验文件，再创建记录）
+    task_data = await task_store.create_task(
         prompt, enhanced_prompt, page_count, template, model,
         node_id=settings.MACHINE_ID, login_name=login_name,
-        user_name=user_name, linked_org_name=linked_org_name
+        user_name=user_name, linked_org_name=linked_org_name,
+        files=files
     )
     task_id = task_data["task_id"]
 
-    # 5. 保存上传的文件
-    if files:
-        await save_uploaded_files(task_id, files)
-
-    # 6. 提交到本地 Worker 执行（传入模型参数用于队列管理）
+    # 5. 提交到本地 Worker 执行（传入模型参数用于队列管理）
     queue_position = 0
     if worker:
         submitted, position = await worker.submit_task(task_id, model=model)

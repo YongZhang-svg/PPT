@@ -338,10 +338,9 @@
     /* ============ 阶段1：居中布局 ============ */
     
     .centered-layout {
-        height: 100vh;
+        height: 100%;
         display: flex;
-        align-items: center;
-        justify-content: center;
+        flex-direction: column;
         background-color: #f5f7fa;
     }
     
@@ -376,8 +375,8 @@
         flex-direction: column;
         width: 780px;
         max-width: 92vw;
-        height: 90vh;
-        max-height: 90vh;
+        height: 70vh;
+        max-height: 70vh;
     }
     
     .centered-chat-messages {

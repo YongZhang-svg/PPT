@@ -60,7 +60,7 @@
         :on-exceed="handleExceed"
         :before-upload="beforeUpload"
         :show-file-list="false"
-        accept=".txt,.md,.docx,.doc,.pdf,.pptx,.ppt,.xlsx,.xls,.csv"
+        accept=".txt,.md,.docx,.doc,.pdf,.pptx,.ppt"
         class="upload-btn"
       >
         <!-- 【修改点2】鼠标悬停时显示蓝色提示框 -->
@@ -130,7 +130,7 @@ watch(() => chatStore.currentModel, (newModel) => {
 const emit = defineEmits(['ready'])
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
-const ALLOWED_EXTENSIONS = ['.txt', '.md', '.docx', '.doc', '.pdf', '.pptx', '.ppt', '.xlsx', '.xls', '.csv']
+const ALLOWED_EXTENSIONS = ['.txt', '.md', '.docx', '.doc', '.pdf', '.pptx', '.ppt']
 const FILE_TYPE_LABELS: Record<FileType, string> = {
   word: 'W',
   excel: 'X',
@@ -140,7 +140,7 @@ const FILE_TYPE_LABELS: Record<FileType, string> = {
   text: 'TXT',
   default: 'FILE',
 }
-const FILE_FORMAT_MESSAGE = '仅支持上传 .txt、.md、.docx、.doc、.pdf、.pptx、.ppt、.xlsx、.xls、.csv 格式的文件'
+const FILE_FORMAT_MESSAGE = '仅支持上传 .txt、.md、.docx、.doc、.pdf、.pptx、.ppt 格式的文件'
 
 onMounted(() => {
   emit('ready')
