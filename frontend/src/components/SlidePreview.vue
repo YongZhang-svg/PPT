@@ -30,7 +30,7 @@
         <el-icon :size="48" color="#409eff" class="loading-icon">
           <Loading />
         </el-icon>
-        <p class="generating-text">等待生成中</p >
+        <p class="generating-text">等待生成中</p>
       </div>
 
       <!-- 幻灯片列表 -->
