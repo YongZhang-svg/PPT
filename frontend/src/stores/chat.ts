@@ -25,6 +25,7 @@ export const useChatStore = defineStore('chat', () => {
   const pendingTaskCount = ref(0)
   const taskId = ref<string | null>(null)
   const downloadUrl = ref<string | null>(null)
+  const guwpToken = ref<string>('')
   // 模板列表（服务端已按用户权限过滤）
   const templates = ref<any[]>([])
   const ws = ref<WebSocket | null>(null)
@@ -63,6 +64,10 @@ export const useChatStore = defineStore('chat', () => {
       console.error('Failed to load templates:', error)
       templates.value = []
     }
+  }
+
+  function setGuwpToken(token: string) {
+    guwpToken.value = token
   }
 
   async function sendMessage(
@@ -1331,6 +1336,8 @@ export const useChatStore = defineStore('chat', () => {
     beforecancelTask,
     userName,
     loginName,
-    linkedOrgName
+    linkedOrgName,
+    guwpToken,
+    setGuwpToken
   }
 })

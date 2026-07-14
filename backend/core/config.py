@@ -47,6 +47,11 @@ class Settings:
     MINIO_BUCKET_NAME: str = os.getenv("MINIO_BUCKET_NAME", "ppt-files")
     MINIO_SECURE: bool = os.getenv("MINIO_SECURE", "false").lower() == "true"
 
+    # PPTX 加密服务配置
+    ENCRYPTION_API_URL: str = os.getenv("ENCRYPTION_API_URL", "http://12.244.130.39/ELLM.ELLM-OFFICE.V-1.0/pptEncryptFile.upload")
+    ENCRYPTION_TIMEOUT: int = int(os.getenv("ENCRYPTION_TIMEOUT", "120"))
+    ENCRYPTION_ENABLED: bool = os.getenv("ENCRYPTION_ENABLED", "true").lower() == "true"
+
     # 任务执行超时（2.5 小时），超过此时间自动标记为 failed
     TASK_TIMEOUT: int = int(os.getenv("TASK_TIMEOUT", "9000"))
 

@@ -74,6 +74,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 # 注册路由
@@ -81,10 +82,12 @@ from .api.tasks import router as tasks_router
 from .api.websocket import router as websocket_router
 from .api.minio_proxy import router as minio_router
 from .api.templates import router as templates_router
+from .api.encryption import router as encryption_router
 app.include_router(tasks_router)
 app.include_router(websocket_router)
 app.include_router(minio_router)
 app.include_router(templates_router)
+app.include_router(encryption_router)
 
 
 @app.get("/health")
