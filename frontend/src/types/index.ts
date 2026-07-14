@@ -125,6 +125,7 @@ export interface UserHistoryResponse {
 
 export interface ReservationResponse {
   id: number
+  task_id: string
   slot_date: string
   status: string
   queue_position: number

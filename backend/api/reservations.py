@@ -1,4 +1,8 @@
-"""预约相关 API 路由"""
+"""预约相关 API 路由
+
+预约数据已合并到 tasks 表（slot_date 非空 = 预约任务），
+reservation_store 仅保留日期配置管理功能。
+"""
 
 import logging
 import time
@@ -15,9 +19,14 @@ from ..models.reservation_models import (
 from ..services import (
     reservation_store as rs,
 )
+from ..services.task_store import task_store
+from ..core.config import settings
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/reservations", tags=["reservations"])
+
+_ALLOWED_CONFIG_KEYS = ["slot_limit", "start_hour", "start_day_offset", "end_hour", "end_day_offset", "disabled", "reason"]
 
 
 # ─── 预约校验 ───────────────────────────────────────────
@@ -31,7 +40,7 @@ def validate_booking(now: datetime) -> dict:
       2. 执行窗口尚未打开（now < window_start）
       3. 还有剩余名额
 
-    执行窗口 = slot_date + start_day_offset + start_hour
+    执行窗口 = slot_date 的 start_time
     """
     today = now.date()
 
@@ -46,10 +55,14 @@ def validate_booking(now: datetime) -> dict:
 
     # 2. 执行窗口是否已打开
     schedule = rs.get_schedule_for_date(today)
-    window_start = datetime.combine(today, datetime.min.time()) + timedelta(
-        days=schedule["start_day_offset"],
-        hours=schedule["start_hour"],
-    )
+    sh = schedule.get("start_hour", 21)
+    sdo = schedule.get("start_day_offset", 0)
+    eh = schedule.get("end_hour", 7)
+    edo = schedule.get("end_day_offset", 1)
+
+    window_start = datetime.combine(today, datetime.min.time()) + timedelta(days=sdo, hours=sh)
+    window_end = datetime.combine(today, datetime.min.time()) + timedelta(days=edo, hours=eh)
+
     if now >= window_start:
         return {
             "allowed": False,
@@ -65,7 +78,7 @@ def validate_booking(now: datetime) -> dict:
             "allowed": False,
             "slot_date": None,
             "max_slots": 0,
-            "message": f"今天暂不开放预约（名额已关闭）",
+            "message": "今天暂不开放预约（名额已关闭）",
         }
     used = rs.get_used_slots(today)
     if used >= max_slots:
@@ -77,12 +90,8 @@ def validate_booking(now: datetime) -> dict:
         }
 
     # 构建提示文案
-    window_end_dt = datetime.combine(today, datetime.min.time()) + timedelta(
-        days=schedule["end_day_offset"],
-        hours=schedule["end_hour"],
-    )
     msg = (f"预约成功，将在 {window_start.strftime('%m-%d %H:%M')}"
-           f" 至 {window_end_dt.strftime('%m-%d %H:%M')} 执行")
+           f" 至 {window_end.strftime('%m-%d %H:%M')} 执行")
 
     return {
         "allowed": True,
@@ -113,17 +122,11 @@ async def create_reservation(
     linked_org_name: str = Form(None),
     files: List[UploadFile] = File([]),
 ):
-    """创建预约
-
-    校验流程：时间窗口 -> 禁约日期 -> 名额 -> 用户额度
-    """
-    # 0. 处理缺省值
+    """创建预约（直接写入 tasks 表，status='scheduled'）"""
     if not login_name:
         login_name = "shanghai"
 
-    # 预约任务只能使用 GLM-5.1 节点
-    model = "GLM-5.1"
-
+    model = "GLM-5.1"  # 预约任务只能使用 GLM-5.1 节点
     now = datetime.now()
 
     # 1. 校验时间窗口
@@ -143,7 +146,7 @@ async def create_reservation(
             message=f"日期格式无效: {slot_date}", created_at=time.time(),
         )
 
-    # 3. 校验 slot_date 是否与规则一致
+    # 3. 校验 slot_date
     expected = booking.get("slot_date")
     if expected and target_date != expected:
         return ReservationResponse(
@@ -152,7 +155,7 @@ async def create_reservation(
             created_at=time.time(),
         )
 
-    # 4. 校验禁约日期
+    # 4. 校验禁约
     if rs.is_date_disabled(target_date):
         return ReservationResponse(
             id=0, slot_date=slot_date, status="failed",
@@ -170,25 +173,7 @@ async def create_reservation(
             created_at=time.time(),
         )
 
-    # 6. 保存上传文件
-    file_paths = []
-    if files:
-        # 先创建临时 task_id 用于文件存储
-        import uuid
-        temp_task_id = uuid.uuid4().hex[:12]
-        from ..services.file import save_uploaded_files
-        try:
-            await save_uploaded_files(temp_task_id, files)
-            # 收集文件路径
-            from pathlib import Path
-            upload_dir = settings.UPLOAD_DIR / temp_task_id
-            if upload_dir.exists():
-                file_paths = [str(f) for f in upload_dir.iterdir() if f.is_file()]
-                file_paths = [str(p.relative_to(settings.UPLOAD_DIR)) for p in file_paths]
-        except Exception as e:
-            logger.warning(f"Failed to save files for reservation: {e}")
-
-    # 7. 构建增强提示词
+    # 6. 构建增强提示词
     from ..services.prompt import build_enhanced_prompt
     try:
         enhanced_prompt = build_enhanced_prompt(prompt, page_count, template)
@@ -198,21 +183,21 @@ async def create_reservation(
             message=str(e), created_at=time.time(),
         )
 
-    # 8. 创建预约记录
-    reservation = rs.create_reservation(
-        login_name=login_name,
-        user_name=user_name,
-        linked_org_name=linked_org_name,
+    # 7. 创建预约任务（写入 tasks，status='scheduled'）
+    task_data = await task_store.create_task(
         prompt=prompt,
         enhanced_prompt=enhanced_prompt,
         page_count=page_count,
         template=template,
         model=model,
+        login_name=login_name,
+        user_name=user_name or "",
+        linked_org_name=linked_org_name or "",
+        files=files if files else None,
         slot_date=target_date,
-        file_paths=file_paths,
     )
 
-    if not reservation:
+    if not task_data:
         return ReservationResponse(
             id=0, slot_date=slot_date, status="failed",
             message="创建预约失败，请重试",
@@ -221,18 +206,18 @@ async def create_reservation(
 
     used_after = rs.get_used_slots(target_date)
     logger.info(
-        f"Reservation {reservation['id']} created for {login_name} "
+        f"Scheduled task {task_data['task_id']} created for {login_name} "
         f"on {target_date} (slot {used_after}/{max_slots})"
     )
 
     return ReservationResponse(
-        id=reservation["id"],
+        id=0,  # 不再使用数字 ID，统一使用 task_id
         slot_date=target_date.isoformat(),
-        status=reservation["status"],
-        queue_position=used_after,  # 当前是第几个预约（近似排队位置）
+        status=task_data["status"],
+        queue_position=used_after,
         message=f"预约成功，您已成功预约 {target_date.isoformat()} 的夜间生成时段，"
-                f"（{used_after}/{max_slots}）",
-        created_at=reservation["created_at"],
+                f"（{used_after}/{max_slots}），预约任务ID: {task_data['task_id']}",
+        created_at=task_data["created_at"],
         login_name=login_name,
         prompt=prompt,
         model=model,
@@ -245,15 +230,28 @@ async def list_reservations(
     limit: int = Query(50),
     offset: int = Query(0),
 ):
-    """查询预约记录"""
-    if login_name:
-        reservations = rs.get_user_reservations(login_name, limit, offset)
-    else:
-        reservations = []
+    """查询预约记录（查 tasks 表中 slot_date 非空的行）"""
+    if not login_name:
+        return []
+
+    with task_store._get_cursor() as cur:
+        cur.execute(
+            "SELECT * FROM tasks "
+            "WHERE login_name = %s AND slot_date IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s",
+            (login_name, limit, offset)
+        )
+        rows = [task_store._row_to_dict(r) for r in cur.fetchall()]
+
     return [
         ReservationResponse(
-            id=r["id"],
-            slot_date=r["slot_date"].isoformat() if hasattr(r["slot_date"], "isoformat") else str(r["slot_date"]),
+            id=0,
+            task_id=r["task_id"],
+            slot_date=(
+                r["slot_date"].isoformat()
+                if hasattr(r.get("slot_date"), "isoformat")
+                else str(r.get("slot_date", ""))
+            ),
             status=r["status"],
             queue_position=r.get("queue_position", 0),
             message="",
@@ -263,7 +261,7 @@ async def list_reservations(
             prompt=r.get("prompt"),
             model=r.get("model"),
         )
-        for r in reservations
+        for r in rows
     ]
 
 
@@ -280,26 +278,29 @@ async def get_slot_info(slot_date: str = Query(...)):
     return info
 
 
-@router.delete("/{reservation_id}")
+@router.delete("/{task_id}")
 async def cancel_reservation(
-    reservation_id: int,
+    task_id: str,
     login_name: str = Query(None),
 ):
-    """取消预约（仅允许 pending 状态的预约被取消）"""
-    reservation = rs.get_reservation(reservation_id)
-    if not reservation:
-        raise HTTPException(404, "预约不存在")
+    """取消预约（按 task_id 取消 status='scheduled' 或 'pending' 的任务）"""
+    task = task_store.get_task(task_id)
+    if not task:
+        raise HTTPException(404, "预约任务不存在")
 
-    if reservation["status"] != "pending":
+    if task.get("slot_date") is None:
+        raise HTTPException(400, "该任务不是预约任务")
+
+    if task["status"] not in ("scheduled", "pending"):
         return {
             "success": False,
-            "message": f"预约状态为 {reservation['status']}，无法取消",
+            "message": f"预约状态为 {task['status']}，无法取消",
         }
 
-    if login_name and reservation.get("login_name") != login_name:
+    if login_name and task.get("login_name") != login_name:
         return {"success": False, "message": "无权取消他人预约"}
 
-    rs.cancel_reservation(reservation_id)
+    task_store.update_task(task_id, status="cancelled", message="预约已取消")
     return {"success": True, "message": "预约已取消"}
 
 
@@ -358,7 +359,7 @@ async def remove_disabled_date(date_str: str):
     return {"success": True, "message": f"{date_str} 已解除预约限制"}
 
 
-# ─── 管理员：预约调度配置（名额 + 执行窗口统一接口） ─────
+# ─── 管理员：预约调度配置 ───────────────────────────────
 
 
 @router.get("/admin/schedule", tags=["admin"])
@@ -367,7 +368,6 @@ async def get_schedule():
     dow = rs.get_all_schedules()
     overrides = rs.get_date_overrides()
 
-    # 格式化返回
     dow_resp = {}
     for k, v in dow.items():
         dow_resp[k] = DaySchedule(
@@ -381,7 +381,11 @@ async def get_schedule():
 
     overrides_resp = []
     for o in overrides:
-        date_str = o["target_date"] if isinstance(o.get("target_date"), str) else str(o.get("target_date", ""))
+        date_str = (
+            o["target_date"]
+            if isinstance(o.get("target_date"), str)
+            else str(o.get("target_date", ""))
+        )
         overrides_resp.append(DateOverrideInfo(
             target_date=date_str,
             slot_limit=o.get("slot_limit"),
@@ -401,14 +405,12 @@ async def update_schedule(body: dict):
     """更新预约调度配置
 
     支持两种更新类型：
-      - "dow": {"fri": {"slot_limit": 50, "disabled": false, ...}}  更新星期默认值
-      - "overrides": {"2026-07-17": {...}}       添加/更新日期覆盖
-      - "overrides": {"2026-07-17": null}         删除日期覆盖
+      - "dow": {"fri": {"slot_limit": 50, "disabled": false, ...}}
+      - "overrides": {"2026-07-17": {...}}        添加/更新日期覆盖
+      - "overrides": {"2026-07-17": null}          删除日期覆盖
     """
-    now_ts = time.time()
     results = {"updated_dow": [], "updated_overrides": [], "deleted_overrides": []}
 
-    # 更新 DOW 默认
     dow_updates = body.get("dow", {})
     for day_key, cfg in dow_updates.items():
         if isinstance(cfg, dict):
@@ -417,7 +419,6 @@ async def update_schedule(body: dict):
                 rs.update_schedule(day_key, **kw)
                 results["updated_dow"].append(day_key)
 
-    # 更新/删除日期覆盖
     override_updates = body.get("overrides", {})
     for date_str, cfg in override_updates.items():
         try:
@@ -429,13 +430,7 @@ async def update_schedule(body: dict):
             if rs.remove_date_override(target_date):
                 results["deleted_overrides"].append(date_str)
         elif isinstance(cfg, dict):
-            cleaned = {}
-            ALLOWED_KEYS = ["slot_limit", "start_hour", "start_day_offset", "end_hour", "end_day_offset", "disabled", "reason"]
-            for k in ALLOWED_KEYS:
-                if k in cfg and cfg[k] is not None:
-                    cleaned[k] = int(cfg[k]) if k != "disabled" and k != "reason" else (
-                        bool(cfg[k]) if k == "disabled" else str(cfg[k])
-                    )
+            cleaned = {k: v for k, v in cfg.items() if k in _ALLOWED_CONFIG_KEYS and v is not None}
             if cleaned:
                 rs.set_date_override(target_date, cleaned)
                 results["updated_overrides"].append(date_str)
@@ -456,10 +451,9 @@ async def get_admin_config():
 async def update_admin_config(body: dict):
     """更新统一日期配置
 
-    支持两种更新类型：
-      - "dow": {"fri": {"slot_limit": 50, "disabled": false, ...}}
-      - "dates": {"2026-07-17": {"disabled": true, "reason": "..."}}  添加/更新
-      - "dates": {"2026-07-17": null}                                  删除覆盖
+      - "dow": {"fri": {"slot_limit": 50, ...}}
+      - "dates": {"2026-07-17": {"disabled": true, ...}}
+      - "dates": {"2026-07-17": null}
     """
     results = {"updated_dow": [], "updated_dates": [], "deleted_dates": []}
 
@@ -482,7 +476,7 @@ async def update_admin_config(body: dict):
             if rs.delete_config(date_str):
                 results["deleted_dates"].append(date_str)
         elif isinstance(cfg, dict):
-            cleaned = {k: v for k, v in cfg.items() if v is not None}
+            cleaned = {k: v for k, v in cfg.items() if k in _ALLOWED_CONFIG_KEYS and v is not None}
             if cleaned:
                 rs.upsert_config(date_str, **cleaned)
                 results["updated_dates"].append(date_str)

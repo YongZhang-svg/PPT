@@ -400,15 +400,6 @@ class AgentService:
                 except asyncio.CancelledError:
                     pass
 
-            # 预约任务：同步终态到预约记录
-            try:
-                task = self.task_store.get_task(task_id)
-                if task and task.get("is_reserved"):
-                    from ..services.reservation_store import sync_status_from_task
-                    sync_status_from_task(task)
-            except Exception:
-                pass
-
     async def _fetch_api_key(self) -> Optional[str]:
         """从 API 端点获取新的 API Key"""
         if not settings.API_KEY_ENDPOINT:

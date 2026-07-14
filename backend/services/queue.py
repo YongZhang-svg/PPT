@@ -39,19 +39,20 @@ class QueueService:
         return self._task_store
 
     def get_active_count(self, model: str = None, is_reserved: bool = None) -> int:
-        """获取活跃任务数（可按 is_reserved 过滤）
+        """获取活跃任务数（按 slot_date 过滤）
 
         Args:
             model: 可选，指定模型
-            is_reserved: True=只统计预约任务，False=只统计非预约任务，None=统计全部
+            is_reserved: True=只统计预约任务（slot_date非空），False=只统计普通任务（slot_date为空），None=统计全部
         """
         try:
             with self.task_store._get_cursor() as cur:
                 if model and is_reserved is not None:
+                    slot_cond = "IS NOT NULL" if is_reserved else "IS NULL"
                     cur.execute(
                         "SELECT COUNT(*) as cnt FROM tasks "
-                        "WHERE status = 'running' AND model = %s AND is_reserved = %s",
-                        (model, is_reserved)
+                        f"WHERE status = 'running' AND model = %s AND slot_date {slot_cond}",
+                        (model,)
                     )
                 elif model:
                     cur.execute(
@@ -60,10 +61,9 @@ class QueueService:
                         (model,)
                     )
                 elif is_reserved is not None:
+                    slot_cond = "IS NOT NULL" if is_reserved else "IS NULL"
                     cur.execute(
-                        "SELECT COUNT(*) as cnt FROM tasks "
-                        "WHERE status = 'running' AND is_reserved = %s",
-                        (is_reserved,)
+                        f"SELECT COUNT(*) as cnt FROM tasks WHERE status = 'running' AND slot_date {slot_cond}"
                     )
                 else:
                     cur.execute(

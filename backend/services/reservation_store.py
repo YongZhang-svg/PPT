@@ -74,246 +74,38 @@ def _get_cursor():
 
 
 def _init_db():
-    """初始化预约相关表"""
+    """初始化预约配置表（reservation_date_config）"""
     with _get_cursor() as cur:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS reservations (
-                id                  SERIAL PRIMARY KEY,
-                login_name          VARCHAR(255) NOT NULL,
-                user_name           VARCHAR(255) NOT NULL DEFAULT '',
-                linked_org_name     VARCHAR(255) NOT NULL DEFAULT '',
-                prompt              TEXT NOT NULL,
-                enhanced_prompt     TEXT,
-                page_count          VARCHAR(50) DEFAULT 'auto',
-                template            VARCHAR(50) DEFAULT 'ai',
-                model               VARCHAR(50) DEFAULT 'GLM-5.1',
-                file_paths          JSONB DEFAULT '[]'::jsonb,
-                status              VARCHAR(50) DEFAULT 'pending',
-                slot_date           DATE NOT NULL,
-                execution_start     DOUBLE PRECISION,
-                execution_end       DOUBLE PRECISION,
-                task_ids            JSONB DEFAULT '[]'::jsonb,
-                queue_position      INTEGER DEFAULT 0,
-                retry_count          INTEGER DEFAULT 0,
-                created_at          DOUBLE PRECISION NOT NULL,
-                updated_at          DOUBLE PRECISION
-            );
-        """)
-        # 索引
-        for idx_sql in [
-            "CREATE INDEX IF NOT EXISTS idx_reservations_status ON reservations(status)",
-            "CREATE INDEX IF NOT EXISTS idx_reservations_slot_date ON reservations(slot_date)",
-            "CREATE INDEX IF NOT EXISTS idx_reservations_login_name ON reservations(login_name)",
-            "CREATE INDEX IF NOT EXISTS idx_reservations_slot_status ON reservations(slot_date, status)",
-        ]:
-            try:
-                cur.execute(idx_sql)
-            except Exception:
-                pass
-        # 迁移：新增 retry_count 字段
-        try:
-            cur.execute(
-                "ALTER TABLE reservations ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0"
-            )
-        except Exception:
-            pass
-
-        # ── 统一日期配置表（DOW 模板 + 日期覆盖 + 禁约） ──
         cur.execute("""
             CREATE TABLE IF NOT EXISTS reservation_date_config (
                 date_key          VARCHAR(20) NOT NULL PRIMARY KEY,
                 slot_limit        INTEGER NOT NULL DEFAULT 150,
-                start_hour        INTEGER NOT NULL DEFAULT 21,
-                start_day_offset  INTEGER NOT NULL DEFAULT 0,
-                end_hour          INTEGER NOT NULL DEFAULT 7,
-                end_day_offset    INTEGER NOT NULL DEFAULT 1,
+                start_hour        INTEGER DEFAULT 21,
+                start_day_offset  INTEGER DEFAULT 0,
+                end_hour          INTEGER DEFAULT 7,
+                end_day_offset    INTEGER DEFAULT 1,
                 disabled          BOOLEAN NOT NULL DEFAULT FALSE,
                 reason            TEXT DEFAULT '',
                 updated_at        DOUBLE PRECISION NOT NULL DEFAULT 0
             );
         """)
 
-        # 迁移旧表数据（如有）到新表
-        _migrate_old_tables(cur)
-
-        # 写入默认 DOW 配置（不覆盖已有值）
-        _DOW_DEFAULTS = [
-            ("mon", 150, 21, 0, 7, 1),
-            ("tue", 150, 21, 0, 7, 1),
-            ("wed", 150, 21, 0, 7, 1),
-            ("thu", 150, 21, 0, 7, 1),
-            ("fri", 150, 21, 0, 7, 1),
-            ("sat", 500, 7, 0, 7, 1),
-            ("sun", 500, 7, 0, 7, 1),
-        ]
-        for row in _DOW_DEFAULTS:
-            cur.execute(
-                "INSERT INTO reservation_date_config "
-                "(date_key, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (date_key) DO NOTHING",
-                (row[0], row[1], row[2], row[3], row[4], row[5], time.time())
-            )
-
-    logger.info("ReservationStore: tables initialized")
-
-
-def _migrate_old_tables(cur):
-    """从旧表迁移数据到 reservation_date_config（幂等，可重复执行）"""
-    try:
-        # 从 reservation_schedule 迁移
-        cur.execute("""
-            INSERT INTO reservation_date_config
-                (date_key, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, updated_at)
-            SELECT day_of_week, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, updated_at
-            FROM reservation_schedule
-            ON CONFLICT (date_key) DO NOTHING
-        """)
-    except Exception:
-        pass
-    try:
-        # 从 reservation_date_overrides 迁移
-        cur.execute("""
-            INSERT INTO reservation_date_config
-                (date_key, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, reason, updated_at)
-            SELECT target_date::text, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, reason, updated_at
-            FROM reservation_date_overrides
-            ON CONFLICT (date_key) DO NOTHING
-        """)
-    except Exception:
-        pass
-    try:
-        # 从 reservation_disabled_dates 迁移
-        cur.execute("""
-            INSERT INTO reservation_date_config
-                (date_key, slot_limit, disabled, reason, updated_at)
-            SELECT disabled_date::text, 0, TRUE, reason, created_at
-            FROM reservation_disabled_dates
-            ON CONFLICT (date_key) DO NOTHING
-        """)
-    except Exception:
-        pass
+    logger.info("ReservationStore: table initialized")
 
 
 # ─── 预约名额 ─────────────────────────────────────────────
 
 
 def get_used_slots(slot_date: date) -> int:
-    """查询某天已使用的预约名额（排除 cancelled）"""
+    """查询某天已使用的预约名额（查询 tasks 表，排除取消/删除）"""
     with _get_cursor() as cur:
         cur.execute(
-            "SELECT COUNT(*) as cnt FROM reservations "
-            "WHERE slot_date = %s AND status NOT IN ('cancelled')",
+            "SELECT COUNT(*) as cnt FROM tasks "
+            "WHERE slot_date = %s AND status NOT IN ('cancelled', 'deleted')",
             (slot_date,)
         )
         row = cur.fetchone()
         return row["cnt"] if row else 0
-
-
-def create_reservation(
-    login_name: str,
-    user_name: str,
-    linked_org_name: str,
-    prompt: str,
-    enhanced_prompt: str = None,
-    page_count: str = "auto",
-    template: str = "ai",
-    model: str = "GLM-5.1",
-    slot_date: date = None,
-    file_paths: list = None,
-) -> Dict:
-    """创建预约记录"""
-    now = time.time()
-    with _get_cursor() as cur:
-        cur.execute(
-            """INSERT INTO reservations
-               (login_name, user_name, linked_org_name, prompt, enhanced_prompt,
-                page_count, template, model, file_paths, status, slot_date, created_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-               RETURNING *""",
-            (login_name, user_name or "", linked_org_name or "",
-             prompt, enhanced_prompt, page_count, template, model,
-             json.dumps(file_paths or [], ensure_ascii=False),
-             "pending", slot_date, now)
-        )
-        row = cur.fetchone()
-        return dict(row) if row else None
-
-
-def get_reservation(reservation_id: int) -> Optional[Dict]:
-    """获取单个预约"""
-    with _get_cursor() as cur:
-        cur.execute(
-            "SELECT * FROM reservations WHERE id = %s", (reservation_id,)
-        )
-        row = cur.fetchone()
-        return dict(row) if row else None
-
-
-def get_pending_reservations(slot_date: date, limit: int = 15) -> List[Dict]:
-    """获取指定日期的待执行预约（按创建时间排序）"""
-    with _get_cursor() as cur:
-        cur.execute(
-            "SELECT * FROM reservations "
-            "WHERE slot_date = %s AND status = 'pending' "
-            "ORDER BY created_at ASC LIMIT %s",
-            (slot_date, limit)
-        )
-        return [dict(r) for r in cur.fetchall()]
-
-
-def update_reservation_status(reservation_id: int, status: str, **extra) -> bool:
-    """更新预约状态"""
-    set_clauses = ["status = %s", "updated_at = %s"]
-    values = [status, time.time()]
-
-    for k, v in extra.items():
-        if isinstance(v, (list, dict)):
-            v = json.dumps(v, ensure_ascii=False)
-        set_clauses.append(f"{k} = %s")
-        values.append(v)
-
-    values.append(reservation_id)
-    sql = f"UPDATE reservations SET {', '.join(set_clauses)} WHERE id = %s"
-
-    with _get_cursor() as cur:
-        cur.execute(sql, values)
-        return cur.rowcount > 0
-
-
-def mark_reservation_processing(reservation_id: int) -> bool:
-    """标记预约为执行中"""
-    return update_reservation_status(
-        reservation_id, "processing",
-        execution_start=time.time()
-    )
-
-
-def get_user_reservations(login_name: str, limit: int = 50, offset: int = 0) -> List[Dict]:
-    """获取用户一周内的预约记录"""
-    week_ago = date.today() - timedelta(days=7)
-    with _get_cursor() as cur:
-        cur.execute(
-            "SELECT * FROM reservations "
-            "WHERE login_name = %s AND slot_date >= %s "
-            "ORDER BY created_at DESC LIMIT %s OFFSET %s",
-            (login_name, week_ago, limit, offset)
-        )
-        return [dict(r) for r in cur.fetchall()]
-
-
-def cancel_reservation(reservation_id: int, login_name: str = None) -> bool:
-    """取消预约（仅允许 pending 状态的预约被取消）"""
-    if login_name:
-        with _get_cursor() as cur:
-            cur.execute(
-                "UPDATE reservations SET status = 'cancelled', updated_at = %s "
-                "WHERE id = %s AND status = 'pending' AND login_name = %s",
-                (time.time(), reservation_id, login_name)
-            )
-            return cur.rowcount > 0
-    else:
-        return update_reservation_status(reservation_id, "cancelled")
 
 
 # ─── 预约日期配置（统一管理 DOW 模板 + 日期覆盖 + 禁约） ──
@@ -342,7 +134,7 @@ def get_config_for_date(target_date: date) -> dict:
     """获取指定日期的配置（优先使用 date 覆盖，回退 DOW 默认）
 
     返回字段：date_key, slot_limit, start_hour, start_day_offset,
-              end_hour, end_day_offset, disabled, reason
+             end_hour, end_day_offset, disabled, reason
     """
     dow = _DAY_NAMES[target_date.weekday()]
     date_key = target_date.isoformat()
@@ -371,9 +163,12 @@ def get_dow_configs() -> dict:
         for dow in _DAY_NAMES:
             cur.execute("SELECT * FROM reservation_date_config WHERE date_key = %s", (dow,))
             row = cur.fetchone()
-            result[dow] = dict(row) if row else dict(
-                _DOW_DEFAULTS_MAP[dow], date_key=dow, disabled=False, reason=""
-            )
+            if row:
+                result[dow] = dict(row)
+            else:
+                result[dow] = dict(
+                    _DOW_DEFAULTS_MAP[dow], date_key=dow, disabled=False, reason=""
+                )
     return result
 
 
@@ -389,7 +184,8 @@ def get_date_overrides() -> list:
             "WHERE date_key NOT IN ('mon','tue','wed','thu','fri','sat','sun') "
             "ORDER BY date_key DESC"
         )
-        return [dict(r) for r in cur.fetchall()]
+        rows = cur.fetchall()
+        return [dict(r) for r in rows]
 
 
 def is_date_disabled(target_date: date) -> bool:
@@ -405,16 +201,27 @@ def upsert_config(date_key: str, **kwargs) -> bool:
     """插入或更新日期配置
 
     date_key 可以是 'mon'..'sun'（DOW 模板）或 '2026-07-17'（日期覆盖）。
-    可设置字段：slot_limit, start_hour, start_day_offset, end_hour,
-                end_day_offset, disabled, reason
+    可设置字段：slot_limit, start_hour, start_day_offset, end_hour, end_day_offset,
+               disabled, reason
     """
     set_clauses = []
     values = []
 
-    for key in _SCHEDULE_FIELDS:
-        if key in kwargs and kwargs[key] is not None:
-            set_clauses.append(f"{key} = %s")
-            values.append(int(kwargs[key]))
+    if "slot_limit" in kwargs and kwargs["slot_limit"] is not None:
+        set_clauses.append("slot_limit = %s")
+        values.append(int(kwargs["slot_limit"]))
+    if "start_hour" in kwargs and kwargs["start_hour"] is not None:
+        set_clauses.append("start_hour = %s")
+        values.append(int(kwargs["start_hour"]))
+    if "start_day_offset" in kwargs and kwargs["start_day_offset"] is not None:
+        set_clauses.append("start_day_offset = %s")
+        values.append(int(kwargs["start_day_offset"]))
+    if "end_hour" in kwargs and kwargs["end_hour"] is not None:
+        set_clauses.append("end_hour = %s")
+        values.append(int(kwargs["end_hour"]))
+    if "end_day_offset" in kwargs and kwargs["end_day_offset"] is not None:
+        set_clauses.append("end_day_offset = %s")
+        values.append(int(kwargs["end_day_offset"]))
     if "disabled" in kwargs and kwargs["disabled"] is not None:
         set_clauses.append("disabled = %s")
         values.append(bool(kwargs["disabled"]))
@@ -444,14 +251,13 @@ def upsert_config(date_key: str, **kwargs) -> bool:
                     insert_kw[key] = kwargs[key]
             cur.execute(
                 "INSERT INTO reservation_date_config "
-                "(date_key, slot_limit, start_hour, start_day_offset, "
-                " end_hour, end_day_offset, disabled, reason, updated_at) "
+                "(date_key, slot_limit, start_hour, start_day_offset, end_hour, end_day_offset, disabled, reason, updated_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (date_key,
-                 int(insert_kw["slot_limit"]),
-                 int(insert_kw["start_hour"]),
-                 int(insert_kw["start_day_offset"]),
-                 int(insert_kw["end_hour"]),
+                 int(insert_kw.get("slot_limit", 150)),
+                 int(insert_kw.get("start_hour", 21)),
+                 int(insert_kw.get("start_day_offset", 0)),
+                 int(insert_kw.get("end_hour", 7)),
                  int(insert_kw.get("end_day_offset", 1)),
                  bool(insert_kw.get("disabled", False)),
                  str(insert_kw.get("reason", "")),
@@ -543,49 +349,6 @@ def get_slot_info(slot_date: date, max_slots: int = None) -> dict:
         "max": max_slots,
         "disabled": disabled,
     }
-
-
-def sync_status_from_task(task_data: dict):
-    """当预约关联的任务进入终态时，同步更新预约状态
-
-    失败时自动重试（最多2次），将预约重置为 pending 让调度器重新拉起。
-    """
-    if not task_data or not task_data.get("is_reserved"):
-        return
-    reservation_id = task_data.get("reservation_id")
-    if not reservation_id:
-        return
-    task_status = task_data.get("status", "")
-    if task_status in ("completed", "success"):
-        update_reservation_status(reservation_id, "completed")
-    elif task_status in ("failed", "cancelled"):
-        # 获取当前 retry_count，决定是重试还是标记失败
-        reservation = get_reservation(reservation_id)
-        if reservation:
-            retry_count = reservation.get("retry_count", 0)
-            if retry_count < 2:
-                # 重置为 pending，让调度器重新拉起
-                update_reservation_status(
-                    reservation_id, "pending",
-                    retry_count=retry_count + 1,
-                    enhanced_prompt=None,  # 下次重新生成提示词
-                )
-                logger.info(
-                    f"Reservation {reservation_id} failed, retry {retry_count + 1}/2"
-                )
-                return
-        # 超过重试次数，标记为失败
-        update_reservation_status(reservation_id, "failed")
-        logger.info(f"Reservation {reservation_id} failed after retries exhausted")
-
-
-def _row_to_dict(row) -> Optional[Dict]:
-    if row is None:
-        return None
-    d = dict(row)
-    if d.get("file_paths") is None:
-        d["file_paths"] = []
-    return d
 
 
 # 初始化表

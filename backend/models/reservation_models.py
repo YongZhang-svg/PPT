@@ -29,7 +29,8 @@ class CreateReservationRequest(BaseModel):
 
 class ReservationResponse(BaseModel):
     """预约响应"""
-    id: int
+    id: int = 0
+    task_id: str = ""
     slot_date: str
     status: str
     queue_position: int = 0

@@ -54,20 +54,24 @@ class Worker:
         await self.agent_service.start()
         # 启动时清理残留的 pending/running 任务（服务重启导致）
         await self._mark_stale_tasks_as_failed()
-        # 修复卡在 processing 但关联任务已结束的预约
-        await self._fix_stuck_reservations()
 
     async def _mark_stale_tasks_as_failed(self):
         """将残留的 pending/running 任务标记为 failed
         
         服务重启后，数据库中仍处于 pending/running 状态的任务
         对应的 worker 进程已经消失，永远不会被处理。
+        
+        注意：跳过 slot_date 非空的预约任务（由调度器管理状态）；
+        已进入 pending 的预约任务在 skip 后由 claim_pending 正常取回。
         """
         try:
             all_tasks = self.task_store.list_tasks(limit=1000)
             stale_count = 0
             for task in all_tasks:
                 status = task.get("status")
+                # 跳过预约任务（slot_date 非空），避免误杀待执行预约
+                if task.get("slot_date"):
+                    continue
                 if status in ("pending", "running"):
                     task_id = task["task_id"]
                     self.task_store.update_task(
@@ -78,43 +82,11 @@ class Worker:
                     )
                     stale_count += 1
                     logger.info(f"Stale task {task_id} (status={status}) marked as failed due to service restart")
-
-                    # 预约任务：同步终态到预约记录
-                    try:
-                        if task.get("is_reserved"):
-                            from .services.reservation_store import sync_status_from_task
-                            sync_status_from_task(task)
-                    except Exception:
-                        pass
             
             if stale_count > 0:
                 logger.info(f"Marked {stale_count} stale tasks as failed on startup")
         except Exception as e:
             logger.error(f"Failed to mark stale tasks: {e}")
-
-    async def _fix_stuck_reservations(self):
-        """修复卡在 processing 但关联任务已结束的预约"""
-        try:
-            from .services.reservation_store import sync_status_from_task
-            all_tasks = self.task_store.list_tasks(limit=1000)
-            fixed = 0
-            for task in all_tasks:
-                if not task.get("is_reserved"):
-                    continue
-                reservation_id = task.get("reservation_id")
-                if not reservation_id:
-                    continue
-                task_status = task.get("status", "")
-                if task_status in ("completed", "success", "failed", "cancelled"):
-                    try:
-                        sync_status_from_task(task)
-                        fixed += 1
-                    except Exception:
-                        pass
-            if fixed > 0:
-                logger.info(f"Fixed {fixed} stuck reservations on startup")
-        except Exception as e:
-            logger.error(f"Failed to fix stuck reservations: {e}")
 
     async def start_minio_cleanup(self, interval: int = 86400):
         """启动 MinIO 定期清理（默认每天执行一次，清理 30 天前的文件）"""
@@ -221,14 +193,6 @@ class Worker:
                         "message": f"任务执行超时（超过 {settings.TASK_TIMEOUT // 3600} 小时），已自动终止"
                     })
 
-                    # 预约任务：同步终态到预约记录
-                    try:
-                        task_data = self.task_store.get_task(task_id)
-                        if task_data and task_data.get("is_reserved"):
-                            from .services.reservation_store import sync_status_from_task
-                            sync_status_from_task(task_data)
-                    except Exception:
-                        pass                    
                     timeout_count += 1
             
             if timeout_count > 0:

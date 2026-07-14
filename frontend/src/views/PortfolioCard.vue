@@ -178,7 +178,7 @@
         <div v-else class="reservation-list">
           <div
             v-for="item in reservations"
-            :key="item.id"
+            :key="item.task_id"
             class="reservation-row"
           >
             <div class="reservation-info">
@@ -203,7 +203,7 @@
             </div>
             <div class="reservation-actions">
               <el-button
-                v-if="item.status === 'pending'"
+                v-if="item.status === 'scheduled' || item.status === 'pending'"
                 size="small"
                 type="danger"
                 plain
@@ -313,7 +313,9 @@ async function loadReservations() {
 
 function statusLabel(status: string): string {
   const map: Record<string, string> = {
-    pending: '待执行',
+    pending: '排队中',
+    running: '执行中',
+    scheduled: '待执行',
     processing: '执行中',
     completed: '已完成',
     failed: '失败',
@@ -329,7 +331,7 @@ async function handleCancelReservation(item: ReservationResponse) {
       cancelButtonText: '暂不取消',
       type: 'warning',
     })
-    const result = await cancelReservation(item.id, chatStore.loginName || 'shanghai')
+    const result = await cancelReservation(item.task_id, chatStore.loginName || 'shanghai')
     if (result.success) {
       ElMessage.success('预约已取消')
       loadReservations()

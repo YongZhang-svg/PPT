@@ -265,19 +265,35 @@ async def get_task_count(days: int = 30):
 
 @router.get("/user/{login_name}")
 async def get_user_history(login_name: str, limit: int = 50, offset: int = 0):
-    """获取指定用户的历史任务（排除 deleted，仅返回近一个月）"""
+    """获取指定用户的历史任务（排除 deleted，仅返回近一个月）
+
+    预约任务（slot_date 非空）仅 completed 或 failed(retry_count>=2) 时显示。
+    """
     from ..models.task_models import UserHistoryResponse
 
     all_tasks = task_store.list_tasks(limit=500)
     now = time.time()
     one_month_ago = now - 30 * 86400
 
-    user_tasks = [
-        t for t in all_tasks
-        if t.get("login_name") == login_name
-        and t.get("status") != "deleted"
-        and (t.get("created_at") or 0) >= one_month_ago
-    ]
+    user_tasks = []
+    for t in all_tasks:
+        if t.get("login_name") != login_name:
+            continue
+        if t.get("status") == "deleted":
+            continue
+        if (t.get("created_at") or 0) < one_month_ago:
+            continue
+        # 预约任务：仅 completed 或 failed(retry_count>=2) 才在个人空间展示
+        if t.get("slot_date"):
+            status = t.get("status")
+            if status == "completed":
+                pass  # 展示
+            elif status == "failed" and (t.get("retry_count") or 0) >= 2:
+                pass  # 重试耗尽后展示
+            else:
+                continue  # scheduled/pending/running/failed(重试未耗尽) 不展示
+        user_tasks.append(t)
+
     user_tasks.sort(key=lambda t: t.get("created_at", 0), reverse=True)
 
     total = len(user_tasks)

@@ -215,11 +215,11 @@ export async function getSlotInfo(slotDate: string): Promise<SlotInfoResponse> {
  * 取消预约
  */
 export async function cancelReservation(
-  id: number,
+  taskId: string,
   loginName?: string
 ): Promise<{ success: boolean; message: string }> {
   const params = loginName ? `?login_name=${encodeURIComponent(loginName)}` : ''
-  return api.delete(`/reservations/${id}${params}`)
+  return api.delete(`/reservations/${taskId}${params}`)
 }
 
 export default api

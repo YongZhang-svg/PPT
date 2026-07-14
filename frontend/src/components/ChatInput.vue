@@ -44,10 +44,11 @@
               value-format="YYYY-MM-DD"
               size="small"
               class="reservation-date-picker"
+              style="width:120px;min-width:0"
               @change="handleReservationDateChange"
             />
-            <span v-if="slotInfo && isReservation" class="slot-info-text" :class="{ 'slot-full': slotInfo.available <= 0 }">
-              <template v-if="slotInfo.available > 0">可用{{ slotInfo.available }}/{{ slotInfo.max }}</template>
+                        <span v-if="slotInfo && isReservation" class="slot-info-text" :class="{ 'slot-full': slotInfo.available <= 0 }">
+              <template v-if="slotInfo.available > 0">剩余名额{{ slotInfo.available }}</template>
               <template v-else>名额已满</template>
             </span>
           </div>
@@ -577,11 +578,26 @@ defineExpose({ updateTemplate })
 }
 
 .reservation-date-picker {
-  width: 140px;
+  width: 110px !important;
+  min-width: 0;
+}
+
+.reservation-date-picker :deep(.el-input) {
+  width: 100%;
 }
 
 .reservation-date-picker :deep(.el-input__wrapper) {
   height: 28px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.reservation-date-picker :deep(.el-input__prefix) {
+  margin-left: -2px;
+}
+
+.reservation-date-picker :deep(.el-input__suffix) {
+  margin-right: -2px;
 }
 
 .slot-info-text {
