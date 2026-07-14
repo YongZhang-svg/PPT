@@ -129,6 +129,8 @@ class TaskStore:
             # 增量添加可能缺失的列（兼容旧表）
             for col, col_type in [
                 ("enhanced_prompt", "TEXT"),
+                ("is_reserved", "BOOLEAN DEFAULT FALSE"),
+                ("reservation_id", "INTEGER DEFAULT 0"),
             ]:
                 try:
                     cur.execute(f"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS {col} {col_type}")
@@ -139,6 +141,7 @@ class TaskStore:
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_node_id ON tasks(node_id);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_model_status ON tasks(model, status);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_login_name ON tasks(login_name);")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_is_reserved_status ON tasks(is_reserved, status);")
 
         logger.info("TaskStore initialized: PostgreSQL with queue support")
 
@@ -226,16 +229,19 @@ class TaskStore:
         return updated
 
     def complete_task_and_deduct_quota(self, task_id: str, **extra_fields):
-        """将任务标记为完成并扣减额度（确保只扣一次）"""
+        """将任务标记为完成并扣减额度（确保只扣一次）
+
+        预约任务（is_reserved=true）不扣月度额度。
+        """
         task = self.get_task(task_id)
         if not task:
             return False
-        # 已完成的跳过，防止重复扣减
         if task.get("status") == "completed":
             return True
         extra_fields["status"] = "completed"
         result = self.update_task(task_id, **extra_fields)
-        if result and task.get("login_name"):
+        # 预约任务不扣额度
+        if result and task.get("login_name") and not task.get("is_reserved"):
             from .user_store import user_store
             user_store.deduct_remaining(task["login_name"])
         return result
@@ -400,7 +406,7 @@ class TaskStore:
                 cur.execute(
                     "SELECT task_id FROM tasks "
                     "WHERE model = %s AND status = 'pending' "
-                    "ORDER BY created_at ASC "
+                    "ORDER BY is_reserved ASC, created_at ASC "
                     "LIMIT 1 "
                     "FOR UPDATE SKIP LOCKED",
                     (model,)
@@ -435,12 +441,12 @@ class TaskStore:
         self.update_task(task_id, queue_position=position)
 
     def claim_pending(self, node_id: str, worker_id: str = "") -> Optional[str]:
-        """原子取回最早的 pending 任务（多 Node 竞争安全）
+        """原子取回最早的 pending 任务（优先非预约任务）
 
         使用 PostgreSQL 的 SELECT ... FOR UPDATE SKIP LOCKED：
           - FOR UPDATE: 锁定选中行，防止其他事务修改
           - SKIP LOCKED: 跳过已被其他事务锁定的行（无阻塞）
-        比 SQLite 的 BEGIN IMMEDIATE 更优雅，不需要轮询重试。
+        优先取回 is_reserved=false 的正常任务，再取预约任务。
         """
         conn = self._conn
         # 关闭 autocommit，手动控制事务
@@ -452,7 +458,7 @@ class TaskStore:
                 cur.execute(
                     "SELECT task_id FROM tasks "
                     "WHERE status = 'pending' "
-                    "ORDER BY created_at ASC "
+                    "ORDER BY is_reserved ASC, created_at ASC "
                     "LIMIT 1 "
                     "FOR UPDATE SKIP LOCKED"
                 )
@@ -481,11 +487,30 @@ class TaskStore:
         finally:
             conn.autocommit = original_autocommit
 
-    def count_pending(self) -> int:
-        """统计全局 pending 任务数"""
+    def count_pending(self, is_reserved: bool = None) -> int:
+        """统计 pending 任务数
+        
+        Args:
+            is_reserved: 可选，True=只统计预约任务，False=只统计非预约任务，None=统计全部
+        """
+        with self._get_cursor() as cur:
+            if is_reserved is None:
+                cur.execute(
+                    "SELECT COUNT(*) as cnt FROM tasks WHERE status = 'pending'"
+                )
+            else:
+                cur.execute(
+                    "SELECT COUNT(*) as cnt FROM tasks WHERE status = 'pending' AND is_reserved = %s",
+                    (is_reserved,)
+                )
+            row = cur.fetchone()
+            return row["cnt"] if row else 0
+
+    def count_reserved_running(self) -> int:
+        """统计运行中的预约任务数"""
         with self._get_cursor() as cur:
             cur.execute(
-                "SELECT COUNT(*) as cnt FROM tasks WHERE status = 'pending'"
+                "SELECT COUNT(*) as cnt FROM tasks WHERE status = 'running' AND is_reserved = TRUE"
             )
             row = cur.fetchone()
             return row["cnt"] if row else 0

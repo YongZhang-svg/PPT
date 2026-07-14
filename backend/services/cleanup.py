@@ -1,8 +1,14 @@
-"""定时清理服务"""
+"""定时清理服务
+
+每天凌晨 2:00 执行：
+- 删除 .openharness/data/memory/ 和 .openharness/data/sessions/ 下的所有子文件夹
+- 清理过期的项目文件、上传文件、日志
+"""
 
 import logging
 import time
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Thread
 
@@ -10,58 +16,93 @@ from ..core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# 需要清理的会话目录列表（使用模式匹配所有 session）
-SESSION_DIRS = [
+# 需要清理的目录列表（删除所有子文件夹）
+CLEAN_DIRS = [
+    "/root/.openharness/data/memory/",
     "/root/.openharness/data/sessions/",
+    "/root/.openharness/local_rules/",
+    "/app/.openharness/data/memory/",
     "/app/.openharness/data/sessions/",
+    "/app/.openharness/local_rules/",
 ]
 
 
 class CleanupService:
-    """定时清理服务"""
-    
-    def __init__(self, cleanup_interval: int = 3600, max_age: int = 86400):
-        """初始化清理服务
-        
-        Args:
-            cleanup_interval: 清理间隔（秒），默认 1 小时
-            max_age: 文件最大保留时间（秒），默认 24 小时
-        """
-        self.cleanup_interval = cleanup_interval
+    """定时清理服务（每天凌晨 2:00 执行）"""
+
+    def __init__(self, max_age: int = 86400):
         self.max_age = max_age
         self._running = False
-    
+
     def start(self):
-        """启动清理服务（后台线程）"""
         if self._running:
             logger.warning("Cleanup service already running")
             return
-        
         self._running = True
         thread = Thread(target=self._cleanup_loop, daemon=True)
         thread.start()
-        logger.info(f"Cleanup service started (interval={self.cleanup_interval}s, max_age={self.max_age}s)")
-    
+        logger.info("Cleanup service started (scheduled at 02:00 daily)")
+
     def stop(self):
-        """停止清理服务"""
         self._running = False
         logger.info("Cleanup service stopped")
-    
+
+    def _seconds_until_2am(self) -> float:
+        """计算到下一次凌晨 2:00 的秒数"""
+        now = datetime.now()
+        target = now.replace(hour=2, minute=0, second=0, microsecond=0)
+        if now >= target:
+            target += timedelta(days=1)
+        return (target - now).total_seconds()
+
     def _cleanup_loop(self):
-        """清理循环"""
+        # 启动时立即执行一次
+        logger.info("Running initial cleanup on startup")
+        self._run_cleanup()
+
         while self._running:
             try:
-                self._cleanup_old_files()
+                # 等待到凌晨 2:00
+                seconds = self._seconds_until_2am()
+                logger.info(f"Next cleanup at 02:00 (in {seconds / 3600:.1f} hours)")
+                time.sleep(seconds)
+
+                if not self._running:
+                    break
+
+                self._run_cleanup()
             except Exception as e:
                 logger.error(f"Error in cleanup loop: {e}")
-            
-            # 等待下次清理
-            time.sleep(self.cleanup_interval)
-    
+
+    def _run_cleanup(self):
+        """执行一次完整清理"""
+        logger.info("Starting cleanup")
+        self._cleanup_sessions()
+        self._cleanup_old_files()
+        logger.info("Cleanup completed")
+
+    def _cleanup_sessions(self):
+        """删除 memory / sessions / local_rules 下的所有文件和子文件夹"""
+        for dir_path in CLEAN_DIRS:
+            path = Path(dir_path)
+            if not path.is_dir():
+                logger.debug(f"Clean directory not found: {dir_path}")
+                continue
+            try:
+                for entry in path.iterdir():
+                    if entry.is_dir():
+                        shutil.rmtree(entry, ignore_errors=True)
+                        logger.info(f"Deleted directory: {entry}")
+                    else:
+                        entry.unlink(missing_ok=True)
+                        logger.info(f"Deleted file: {entry}")
+            except Exception as e:
+                logger.warning(f"Failed to clean directory {dir_path}: {e}")
+
     def _cleanup_old_files(self):
-        """清理过期文件"""
+        """清理过期的项目文件、上传文件、日志"""
         current_time = time.time()
-        
+
         # 1. 清理过期的项目文件
         if settings.PROJECTS_ROOT.is_dir():
             for item in settings.PROJECTS_ROOT.iterdir():
@@ -71,7 +112,7 @@ class CleanupService:
                         logger.info(f"Cleaned up old project: {item}")
                     except Exception as e:
                         logger.warning(f"Failed to cleanup {item}: {e}")
-        
+
         # 2. 清理过期的上传文件
         if settings.UPLOAD_DIR.is_dir():
             for item in settings.UPLOAD_DIR.iterdir():
@@ -81,7 +122,7 @@ class CleanupService:
                         logger.info(f"Cleaned up old uploads: {item}")
                     except Exception as e:
                         logger.warning(f"Failed to cleanup {item}: {e}")
-        
+
         # 3. 清理过期的日志
         if settings.LOG_DIR.is_dir():
             for item in settings.LOG_DIR.iterdir():
@@ -91,27 +132,8 @@ class CleanupService:
                         logger.info(f"Cleaned up old log: {item}")
                     except Exception as e:
                         logger.warning(f"Failed to cleanup {item}: {e}")
-        
-        # 4. 清理过期的会话目录
-        for session_dir in SESSION_DIRS:
-            session_path = Path(session_dir)
-            if session_path.is_dir():
-                try:
-                    for session_entry in session_path.iterdir():
-                        if self._is_old(session_entry, self.max_age):
-                            if session_entry.is_dir():
-                                shutil.rmtree(session_entry)
-                                logger.info(f"Cleaned up old session directory: {session_entry}")
-                            else:
-                                session_entry.unlink()
-                                logger.info(f"Cleaned up old session file: {session_entry}")
-                except Exception as e:
-                    logger.warning(f"Failed to cleanup session directory {session_dir}: {e}")
-            else:
-                logger.debug(f"Session directory not found: {session_dir}")
-    
+
     def _is_old(self, path: Path, max_age: int) -> bool:
-        """检查文件是否过期"""
         try:
             mtime = path.stat().st_mtime
             return (time.time() - mtime) > max_age

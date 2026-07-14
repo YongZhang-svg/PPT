@@ -24,7 +24,7 @@ class Settings:
     MACHINE_ID: str = os.getenv("MACHINE_ID", "node-local")
     
     # 并发限制配置（每个节点只需配置自己的并发数）
-    MAX_CONCURRENT: int = int(os.getenv("MAX_CONCURRENT", "10"))
+    MAX_CONCURRENT: int = int(os.getenv("MAX_CONCURRENT", "40"))
     
     # 单用户最大并发任务数（同一用户最多同时运行/排队的任务数）
     MAX_USER_CONCURRENT: int = int(os.getenv("MAX_USER_CONCURRENT", "3"))
@@ -49,6 +49,12 @@ class Settings:
 
     # 任务执行超时（2.5 小时），超过此时间自动标记为 failed
     TASK_TIMEOUT: int = int(os.getenv("TASK_TIMEOUT", "9000"))
+
+    # ─── 预约任务配置 ────────────────────────────────────
+    # 预约任务最大并发数
+    RESERVATION_MAX_CONCURRENT: int = int(os.getenv("RESERVATION_MAX_CONCURRENT", "20"))
+    # 预约调度器检查间隔（秒）
+    RESERVATION_CHECK_INTERVAL: int = int(os.getenv("RESERVATION_CHECK_INTERVAL", "300"))
 
     def __init__(self):
         """初始化配置，确保目录存在"""

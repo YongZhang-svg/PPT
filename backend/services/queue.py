@@ -38,43 +38,62 @@ class QueueService:
             self._task_store = task_store
         return self._task_store
 
-    def get_active_count(self, model: str = None) -> int:
-        """获取活跃任务数（从 PostgreSQL 查询）
-        
-        在双节点路由架构中，查询的是特定模型的全局活跃任务数，
-        而不是当前节点的活跃任务数（因为任务是按模型路由的，不是按节点）。
-        
+    def get_active_count(self, model: str = None, is_reserved: bool = None) -> int:
+        """获取活跃任务数（可按 is_reserved 过滤）
+
         Args:
-            model: 可选，指定模型查询；如果为 None，则查询所有模型的活跃任务
+            model: 可选，指定模型
+            is_reserved: True=只统计预约任务，False=只统计非预约任务，None=统计全部
         """
         try:
-            if model:
-                # 使用 task_store 的方法查询特定模型的活跃任务数
-                return self.task_store.get_model_active_count(model)
-            else:
-                # 查询所有模型的全局活跃任务数
-                with self.task_store._get_cursor() as cur:
+            with self.task_store._get_cursor() as cur:
+                if model and is_reserved is not None:
                     cur.execute(
                         "SELECT COUNT(*) as cnt FROM tasks "
-                        "WHERE status = 'running'",
+                        "WHERE status = 'running' AND model = %s AND is_reserved = %s",
+                        (model, is_reserved)
                     )
-                    row = cur.fetchone()
-                    return row["cnt"] if row else 0
+                elif model:
+                    cur.execute(
+                        "SELECT COUNT(*) as cnt FROM tasks "
+                        "WHERE status = 'running' AND model = %s",
+                        (model,)
+                    )
+                elif is_reserved is not None:
+                    cur.execute(
+                        "SELECT COUNT(*) as cnt FROM tasks "
+                        "WHERE status = 'running' AND is_reserved = %s",
+                        (is_reserved,)
+                    )
+                else:
+                    cur.execute(
+                        "SELECT COUNT(*) as cnt FROM tasks WHERE status = 'running'"
+                    )
+                row = cur.fetchone()
+                return row["cnt"] if row else 0
         except Exception as e:
             logger.warning(f"Failed to query active count: {e}")
-            # 查询失败时，根据模型返回对应的并发限制，而不是当前节点的限制
-            if model:
-                return settings.get_max_concurrent(model)
-            return self.max_concurrent
+            return 0
 
-    def can_accept_task(self, model: str = None) -> bool:
+    def can_accept_task(self, model: str = None, is_reserved: bool = False) -> bool:
         """检查是否可以接受新任务
-        
+
         Args:
-            model: 可选，指定模型；如果为 None，则使用当前节点的默认并发限制
+            model: 指定模型
+            is_reserved: True=检查预约任务并发，False=检查正常任务并发
+
+        正常任务并发上限 = MAX_CONCURRENT - 当前预约活跃数。
+        非预约时段预约活跃数为 0，正常任务可用全部 40 个并发；
+        预约时段正常任务自动腾出空间给预约任务。
         """
-        max_concurrent = settings.get_max_concurrent(model)
-        active_count = self.get_active_count(model)
+        active_count = self.get_active_count(model, is_reserved=is_reserved)
+
+        if is_reserved:
+            max_concurrent = settings.RESERVATION_MAX_CONCURRENT
+        else:
+            reserved_active = self.get_active_count(model, is_reserved=True)
+            max_concurrent = settings.MAX_CONCURRENT - reserved_active
+
         return active_count < max_concurrent
 
     async def wait_for_slot(self, model: str = None, check_interval: float = 2.0):

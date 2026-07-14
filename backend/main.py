@@ -47,6 +47,14 @@ async def lifespan(app: FastAPI):
     # 启动任务超时检测器
     await worker.start_timeout_checker()
 
+    # 启动预约调度器
+    from .services.reservation_scheduler import ReservationScheduler
+    reservation_scheduler = ReservationScheduler(
+        task_store=task_store,
+        ws_manager=ws_manager,
+    )
+    await reservation_scheduler.start(interval=settings.RESERVATION_CHECK_INTERVAL)
+
     # 启动 MinIO 定期清理（每天清理 30 天前的文件）
     await worker.start_minio_cleanup()
 
@@ -81,10 +89,12 @@ from .api.tasks import router as tasks_router
 from .api.websocket import router as websocket_router
 from .api.minio_proxy import router as minio_router
 from .api.templates import router as templates_router
+from .api.reservations import router as reservations_router
 app.include_router(tasks_router)
 app.include_router(websocket_router)
 app.include_router(minio_router)
 app.include_router(templates_router)
+app.include_router(reservations_router)
 
 
 @app.get("/health")

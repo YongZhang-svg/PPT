@@ -63,8 +63,9 @@ services:
       - LANG=C.UTF-8
       - LC_ALL=C.UTF-8
       - MACHINE_ID=GLM-5.1
-      - MAX_CONCURRENT=3
-      - MAX_USER_CONCURRENT=1
+      - MAX_CONCURRENT=40
+      - RESERVATION_MAX_CONCURRENT=20
+      - MAX_USER_CONCURRENT=3
       - DATABASE_URL=postgresql://ppt:ppt123@postgresql:5432/ppt_agent
       # MinIO 配置（连接 Docker 网络内的 minio 容器）
       - MINIO_ENDPOINT=minio:9000

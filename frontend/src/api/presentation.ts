@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { GenerateResponse, TaskStatusResponse, TemplateListResponse, UserHistoryResponse } from '@/types'
+import type { GenerateResponse, TaskStatusResponse, TemplateListResponse, UserHistoryResponse, ReservationResponse, SlotInfoResponse } from '@/types'
 
 const api = axios.create({
   baseURL: '/ppt_agent/api',
@@ -178,6 +178,48 @@ export async function getRunningCount(loginName: string): Promise<{ count: numbe
  */
 export async function getMonthlyCompletedCount(loginName: string): Promise<{ used: number; remaining: number; limit: number; login_name: string; user_name: string;linked_org_name: string }> {
   return api.get(`/tasks/user/${loginName}/monthly-completed`)
+}
+
+// ─── 预约相关 API ──────────────────────────────────────
+
+/**
+ * 创建预约
+ */
+export async function createReservation(data: FormData): Promise<ReservationResponse> {
+  return api.post('/reservations', data, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  })
+}
+
+/**
+ * 查询用户的预约列表
+ */
+export async function getUserReservations(
+  loginName: string,
+  limit: number = 50,
+  offset: number = 0
+): Promise<ReservationResponse[]> {
+  const params = `?login_name=${encodeURIComponent(loginName)}&limit=${limit}&offset=${offset}`
+  return api.get(`/reservations${params}`)
+}
+
+/**
+ * 查询某天预约名额信息
+ */
+export async function getSlotInfo(slotDate: string): Promise<SlotInfoResponse> {
+  return api.get(`/reservations/slot-info?slot_date=${encodeURIComponent(slotDate)}`)
+}
+
+/**
+ * 取消预约
+ */
+export async function cancelReservation(
+  id: number,
+  loginName?: string
+): Promise<{ success: boolean; message: string }> {
+  const params = loginName ? `?login_name=${encodeURIComponent(loginName)}` : ''
+  return api.delete(`/reservations/${id}${params}`)
 }
 
 export default api

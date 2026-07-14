@@ -10,6 +10,11 @@
         >我的作品</div>
         <div
           class="main-tab"
+          :class="{ active: activeMainTab === 'reservation' }"
+          @click="switchMainTab('reservation')"
+        >我的预约</div>
+        <div
+          class="main-tab"
           :class="{ active: activeMainTab === 'template' }"
           @click="switchMainTab('template')"
         >我的模板</div>
@@ -164,6 +169,53 @@
       </div>
     </template>
 
+    <!-- 我的预约 -->
+    <template v-else-if="activeMainTab === 'reservation'">
+      <div class="scrollable-wrapper">
+        <div v-if="reservations.length === 0" class="empty-tip">
+          暂无预约记录
+        </div>
+        <div v-else class="reservation-list">
+          <div
+            v-for="item in reservations"
+            :key="item.id"
+            class="reservation-row"
+          >
+            <div class="reservation-info">
+              <div class="reservation-prompt">{{ item.prompt || 'PPT生成' }}</div>
+              <div class="reservation-meta">
+                <span>执行日期：{{ item.slot_date }}</span>
+                <span class="meta-sep">|</span>
+                <span>{{ item.model || 'GLM-5.1' }}</span>
+              </div>
+            </div>
+            <div class="reservation-status">
+              <span
+                class="status-tag"
+                :class="{
+                  'status-pending': item.status === 'pending',
+                  'status-processing': item.status === 'processing',
+                  'status-completed': item.status === 'completed',
+                  'status-failed': item.status === 'failed',
+                  'status-cancelled': item.status === 'cancelled',
+                }"
+              >{{ statusLabel(item.status) }}</span>
+            </div>
+            <div class="reservation-actions">
+              <el-button
+                v-if="item.status === 'pending'"
+                size="small"
+                type="danger"
+                plain
+                @click="handleCancelReservation(item)"
+              >取消</el-button>
+            </div>
+          </div>
+          <div class="reservation-count">共{{ reservations.length }}条预约</div>
+        </div>
+      </div>
+    </template>
+
     <!-- 我的模板 -->
     <template v-else-if="activeMainTab === 'template'">
       <div class="scrollable-wrapper">
@@ -226,8 +278,8 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useChatStore } from '@/stores/chat'
-import { getUserHistory, cancelTask, hardDeleteTask, downloadFile, getTaskStatus, getMonthlyCompletedCount } from '@/api/presentation'
-import type { UserHistoryItem } from '@/types'
+import { getUserHistory, cancelTask, hardDeleteTask, downloadFile, getTaskStatus, getMonthlyCompletedCount, getUserReservations, cancelReservation } from '@/api/presentation'
+import type { UserHistoryItem, ReservationResponse } from '@/types'
 import downloadIcon from '@/assets/download.png'
 import deleteIcon from '@/assets/icons/删除.png'
 import cancelIcon from '@/assets/icons/暂停.png'
@@ -237,9 +289,56 @@ const chatStore = useChatStore()
 const emit = defineEmits<{ (e: 'navigate', page: string): void }>()
 
 // 主 Tab 切换
-const activeMainTab = ref<'portfolio' | 'template'>('portfolio')
-function switchMainTab(tab: 'portfolio' | 'template') {
+const activeMainTab = ref<'portfolio' | 'template' | 'reservation'>('portfolio')
+function switchMainTab(tab: 'portfolio' | 'template' | 'reservation') {
   activeMainTab.value = tab
+  if (tab === 'reservation' && reservations.value.length === 0) {
+    loadReservations()
+  }
+}
+
+// ─── 预约记录 ──────────────────────────────────────
+
+const reservations = ref<ReservationResponse[]>([])
+
+async function loadReservations() {
+  try {
+    const loginName = chatStore.loginName || 'shanghai'
+    reservations.value = await getUserReservations(loginName, 100, 0)
+  } catch (err) {
+    console.error('加载预约记录失败:', err)
+    reservations.value = []
+  }
+}
+
+function statusLabel(status: string): string {
+  const map: Record<string, string> = {
+    pending: '待执行',
+    processing: '执行中',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+  }
+  return map[status] || status
+}
+
+async function handleCancelReservation(item: ReservationResponse) {
+  try {
+    await ElMessageBox.confirm('确定要取消这个预约吗？', '取消预约', {
+      confirmButtonText: '确定取消',
+      cancelButtonText: '暂不取消',
+      type: 'warning',
+    })
+    const result = await cancelReservation(item.id, chatStore.loginName || 'shanghai')
+    if (result.success) {
+      ElMessage.success('预约已取消')
+      loadReservations()
+    } else {
+      ElMessage.error(result.message || '取消失败')
+    }
+  } catch {
+    // 用户取消操作
+  }
 }
 
 // 查看进度：跳转到生成页面并连接WS恢复任务
@@ -1102,5 +1201,101 @@ function switchSubTab(key: string) {
 
 .btn-cancel:hover {
   background: #e8e8e8;
+}
+
+/* ─── 预约记录 ─── */
+.reservation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reservation-row {
+  display: flex;
+  align-items: center;
+  padding: 14px 16px;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #e8e8e8;
+  gap: 12px;
+}
+
+.reservation-row:hover {
+  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+
+.reservation-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.reservation-prompt {
+  font-size: 14px;
+  color: #333;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reservation-meta {
+  font-size: 12px;
+  color: #999;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meta-sep {
+  color: #ddd;
+}
+
+.reservation-status {
+  flex-shrink: 0;
+}
+
+.status-tag {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.status-pending {
+  background: #ecf5ff;
+  color: #409eff;
+}
+
+.status-processing {
+  background: #fdf6ec;
+  color: #e6a23c;
+}
+
+.status-completed {
+  background: #f0f9eb;
+  color: #67c23a;
+}
+
+.status-failed {
+  background: #fef0f0;
+  color: #f56c6c;
+}
+
+.status-cancelled {
+  background: #f4f4f5;
+  color: #909399;
+}
+
+.reservation-actions {
+  flex-shrink: 0;
+}
+
+.reservation-count {
+  text-align: center;
+  margin-top: 16px;
+  font-size: 13px;
+  color: #999;
+  padding-bottom: 10px;
 }
 </style>

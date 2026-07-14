@@ -27,7 +27,33 @@
         maxlength="2000"
       ></textarea>
       <div class="input-actions">
-      <el-select v-model="choiceMadel" size="small" class="page-select" placement="top" :disabled="chatStore.isGenerating" placeholder="模型选择" popper-class="model-select-popper">
+        <div class="input-actions-left">
+          <!-- 预约开关 -->
+          <div class="reservation-toggle-group">
+            <label class="reservation-toggle" :class="{ active: isReservation }" @click="toggleReservation">
+              <svg viewBox="0 0 1024 1024" width="14" height="14" style="flex-shrink:0;"><path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64z m0 820c-205.4 0-372-166.6-372-372s166.6-372 372-372 372 166.6 372 372-166.6 372-372 372z" fill="currentColor"/><path d="M512 336m-48 0a48 48 0 1 0 96 0 48 48 0 1 0-96 0Z" fill="currentColor"/><path d="M536 448h-48c-4.4 0-8 3.6-8 8v272c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8V456c0-4.4-3.6-8-8-8z" fill="currentColor"/></svg>
+              <span>预约执行</span>
+            </label>
+            <!-- 日期选择 - 仅在预约模式下显示 -->
+            <el-date-picker
+              v-if="isReservation"
+              v-model="reservationDate"
+              type="date"
+              placeholder="选择执行日期"
+              :disabled-date="disabledReservationDate"
+              value-format="YYYY-MM-DD"
+              size="small"
+              class="reservation-date-picker"
+              @change="handleReservationDateChange"
+            />
+            <span v-if="slotInfo && isReservation" class="slot-info-text" :class="{ 'slot-full': slotInfo.available <= 0 }">
+              <template v-if="slotInfo.available > 0">可用{{ slotInfo.available }}/{{ slotInfo.max }}</template>
+              <template v-else>名额已满</template>
+            </span>
+          </div>
+        </div>
+        <div class="input-actions-right">
+        <el-select v-model="choiceMadel" size="small" class="page-select" placement="top" :disabled="chatStore.isGenerating" placeholder="模型选择" popper-class="model-select-popper">
         <el-option label="GLM-5.1(默认)" value="GLM-5.1">
           <span style="display: flex; justify-content: space-between; width: 100%;">
           <span>GLM-5.1(默认)</span>
@@ -50,7 +76,7 @@
           :value="String(i)"
         />
       </el-select>
-      <!-- 【修改点1】el-upload上传组件，内部用el-tooltip包裹触发区域 -->
+      <!-- 上传组件 -->
       <el-upload
         v-model:file-list="fileList"
         :auto-upload="false"
@@ -63,17 +89,14 @@
         accept=".txt,.md,.docx,.doc,.pdf,.pptx,.ppt"
         class="upload-btn"
       >
-        <!-- 【修改点2】鼠标悬停时显示蓝色提示框 -->
         <el-tooltip placement="top" :show-after="0" effect="dark" popper-class="upload-tooltip-popper">
           <template #content>
-            <!-- 提示框内容：两行提示文字 -->
             <div class="upload-tooltip-content">
               <div>1、文件大小<10MB</div>
               <div>2、请勿上传涉密文件</div>
               <div>3、暂不支持图片解析与识别</div>
             </div>
           </template>
-          <!-- 原上传触发区域，被tooltip包裹 -->
           <div class="upload-trigger" :class="{ disabled: chatStore.isGenerating }">
             <img :src="accessory" alt="附件" class="clip-icon" />
             <span class="upload-label">上传附件</span>
@@ -95,16 +118,16 @@
         class="cancel-btn"
         @click="handleCancel"
       >
-        <!-- <svg t="1778231132323" class="cancel-icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="12904" width="200" height="200"><path d="M512 158.254545c198.749091 0 360.727273 161.978182 360.727273 360.727273S710.749091 879.709091 512 879.709091s-360.727273-161.978182-360.727273-360.727273S313.250909 158.254545 512 158.254545m0-62.836363c-233.658182 0-423.563636 189.44-423.563636 423.098182s189.44 423.563636 423.563636 423.563636 423.563636-189.44 423.563636-423.563636-189.905455-423.098182-423.563636-423.098182z" fill="#0067de" p-id="12905"></path><path d="M344.436364 351.418182m55.389091 0l224.34909 0q55.389091 0 55.389091 55.389091l0 224.349091q0 55.389091-55.389091 55.389091l-224.34909 0q-55.389091 0-55.389091-55.389091l0-224.349091q0-55.389091 55.389091-55.389091Z" fill="#0067de" p-id="12906"></path></svg> -->
         <span>取消</span>
       </button>
+    </div>
     </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch} from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
@@ -112,6 +135,8 @@ import accessory from '@/assets/icons/上传附件.png'
 import docxIcon from '@/assets/icons/docx.png'
 import pptIcon from '@/assets/icons/ppt.png'
 import sendIcon from '@/assets/icons/发送.png'
+import { createReservation, getSlotInfo } from '@/api/presentation'
+import type { SlotInfoResponse } from '@/types'
 
 type FileType = 'word' | 'excel' | 'powerpoint' | 'pdf' | 'markdown' | 'text' | 'default'
 
@@ -124,6 +149,12 @@ const settings = ref({
   convertType: 'freeform',
   template: 'ai',
 })
+
+// 预约相关状态
+const isReservation = ref(false)
+const reservationDate = ref('')
+const slotInfo = ref<SlotInfoResponse | null>(null)
+const submittingReservation = ref(false)
 
 watch(() => chatStore.currentModel, (newModel) => {
   choiceMadel.value = newModel
@@ -228,8 +259,13 @@ function removeFile(index: number) {
 async function handleSend(e?: Event) {
   if (e) e.preventDefault()
 
-  // 将模型选择转换为后端参数
-  // const model = choiceMadel.value === 'auto' ? 'GLM-5.1' : choiceMadel.value
+  // 预约模式：走预约API
+  if (isReservation.value) {
+    await handleReservationSubmit()
+    return
+  }
+
+  // 正常模式
   let model = ''
   if (!choiceMadel.value || choiceMadel.value === 'auto') {
     model = 'GLM-5.1'
@@ -243,7 +279,6 @@ async function handleSend(e?: Event) {
   }
 
   chatStore.downloadUrl = null
-  // 更新 store 中的模型（每个窗口独立）
   chatStore.currentModel = model
 
   await chatStore.sendMessage(inputText.value, uploadedFiles.value, sendSettings, false, model)
@@ -260,6 +295,157 @@ async function handleSend(e?: Event) {
     inputText.value = ''
     fileList.value = []
     uploadedFiles.value = []
+  }
+}
+
+// ─── 预约相关 ──────────────────────────────────────
+
+function toggleReservation() {
+  if (chatStore.isGenerating) return
+  isReservation.value = !isReservation.value
+  if (!isReservation.value) {
+    // 关闭预约模式，重置状态
+    reservationDate.value = ''
+    slotInfo.value = null
+  } else {
+    // 打开预约模式时，设置默认日期
+    setDefaultReservationDate()
+  }
+}
+
+function setDefaultReservationDate() {
+  const now = new Date()
+  const weekday = now.getDay() // 0=Sun, 1=Mon...
+  const hour = now.getHours()
+
+  if (weekday >= 1 && weekday <= 4 && hour < 22) {
+    // 周一至周四 22:00前→ 今晚
+    reservationDate.value = formatDate(now)
+  } else if (weekday === 5) {
+    // 周五 → 周六
+    const sat = new Date(now)
+    sat.setDate(sat.getDate() + 1)
+    reservationDate.value = formatDate(sat)
+  }
+  // 其他情况不设默认
+  
+  if (reservationDate.value) {
+    handleReservationDateChange(reservationDate.value)
+  }
+}
+
+function disabledReservationDate(time: Date): boolean {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const weekday = now.getDay()
+  const hour = now.getHours()
+
+  // 不能选今天之前
+  if (time.getTime() < today.getTime()) return true
+
+  const day = time.getDay()
+  // 周六/周日不可选
+  if (day === 0 || day === 6) return true
+
+  // 周一至周四：22:00前只能选今天，22:00后只能选明天
+  if (weekday >= 1 && weekday <= 4) {
+    if (hour >= 22) {
+      const tomorrow = new Date(today)
+      tomorrow.setDate(tomorrow.getDate() + 1)
+      return time.getTime() !== tomorrow.getTime()
+    }
+    return time.getTime() !== today.getTime()
+  }
+
+  // 周五：只能选周六
+  if (weekday === 5) {
+    const saturday = new Date(today)
+    saturday.setDate(saturday.getDate() + 1)
+    return time.getTime() !== saturday.getTime()
+  }
+
+  // 周末：不可选
+  return true
+}
+
+async function handleReservationDateChange(dateStr: string | null) {
+  if (!dateStr) {
+    slotInfo.value = null
+    return
+  }
+  try {
+    slotInfo.value = await getSlotInfo(dateStr)
+  } catch (e: any) {
+    console.error('Failed to get slot info:', e)
+    slotInfo.value = null
+  }
+}
+
+function formatDate(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+async function handleReservationSubmit() {
+  if (!inputText.value.trim() && uploadedFiles.value.length === 0) {
+    ElMessage.warning('请输入指令或上传文件后再预约')
+    return
+  }
+  if (!reservationDate.value) {
+    ElMessage.warning('请选择预约执行日期')
+    return
+  }
+  if (slotInfo.value && slotInfo.value.available <= 0) {
+    ElMessage.warning('所选日期的预约名额已满，请选择其他日期')
+    return
+  }
+
+  submittingReservation.value = true
+  try {
+    let model = ''
+    if (!choiceMadel.value || choiceMadel.value === 'auto') {
+      model = 'GLM-5.1'
+    } else {
+      model = choiceMadel.value
+    }
+
+    const formData = new FormData()
+    formData.append('prompt', inputText.value || '请根据上传的附件制作PPT')
+    formData.append('page_count', chatStore.numPages || 'auto')
+    formData.append('template', settings.value.template)
+    formData.append('model', model)
+    formData.append('slot_date', reservationDate.value)
+    formData.append('login_name', chatStore.loginName || 'shanghai')
+    formData.append('user_name', chatStore.userName || 'shanghai')
+    formData.append('linked_org_name', chatStore.linkedOrgName || 'shanghai')
+
+    uploadedFiles.value.forEach((file) => {
+      formData.append('files', file)
+    })
+
+    const result = await createReservation(formData)
+
+    if (result.status === 'failed') {
+      ElMessage.error(result.message || '预约失败')
+      return
+    }
+
+    ElMessage.success(result.message || `预约成功，将在 ${reservationDate.value} 夜间执行`)
+    
+    // 提交成功后重置
+    inputText.value = ''
+    fileList.value = []
+    uploadedFiles.value = []
+    isReservation.value = false
+    reservationDate.value = ''
+    slotInfo.value = null
+  } catch (e: any) {
+    const msg = e.response?.data?.detail || e.response?.data?.message || e.message || '预约失败，请重试'
+    ElMessage.error(msg)
+  } finally {
+    submittingReservation.value = false
   }
 }
 
@@ -338,9 +524,74 @@ defineExpose({ updateTemplate })
 .input-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 10px;
   padding-top: 8px;
+}
+
+.input-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.input-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.reservation-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reservation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  cursor: pointer;
+  color: #909399;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: all 0.2s;
+  user-select: none;
+}
+
+.reservation-toggle:hover {
+  border-color: #409eff;
+  color: #409eff;
+}
+
+.reservation-toggle.active {
+  border-color: #409eff;
+  background: #ecf5ff;
+  color: #409eff;
+}
+
+.reservation-date-picker {
+  width: 140px;
+}
+
+.reservation-date-picker :deep(.el-input__wrapper) {
+  height: 28px;
+}
+
+.slot-info-text {
+  font-size: 12px;
+  color: #67c23a;
+  white-space: nowrap;
+}
+
+.slot-info-text.slot-full {
+  color: #f56c6c;
 }
 
 .clip-icon {

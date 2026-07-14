@@ -120,3 +120,25 @@ export interface UserHistoryResponse {
   offset: number
   tasks: UserHistoryItem[]
 }
+
+// ─── 预约相关类型 ────────────────────────────────────────
+
+export interface ReservationResponse {
+  id: number
+  slot_date: string
+  status: string
+  queue_position: number
+  message: string
+  created_at: number
+  login_name?: string
+  user_name?: string
+  prompt?: string
+  model?: string
+}
+
+export interface SlotInfoResponse {
+  used: number
+  available: number
+  max: number
+  message?: string
+}

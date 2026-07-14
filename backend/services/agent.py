@@ -400,6 +400,15 @@ class AgentService:
                 except asyncio.CancelledError:
                     pass
 
+            # 预约任务：同步终态到预约记录
+            try:
+                task = self.task_store.get_task(task_id)
+                if task and task.get("is_reserved"):
+                    from ..services.reservation_store import sync_status_from_task
+                    sync_status_from_task(task)
+            except Exception:
+                pass
+
     async def _fetch_api_key(self) -> Optional[str]:
         """从 API 端点获取新的 API Key"""
         if not settings.API_KEY_ENDPOINT:
@@ -528,6 +537,26 @@ class AgentService:
                     logger.info(f"Task {task_id} cancelled, stopping preview monitor")
                     break
                 
+                # 先查找项目目录（只在首次查找时搜索）
+                if project_dir is None:
+                    if settings.PROJECTS_ROOT.is_dir():
+                        # 策略1：直接在一级子目录中查找
+                        for d in settings.PROJECTS_ROOT.iterdir():
+                            if d.is_dir() and f"{task_id}" in d.name:
+                                project_dir = d
+                                break
+                        # 策略2：在 PROJECTS_ROOT/projects 下查找
+                        if not project_dir:
+                            projects_dir = settings.PROJECTS_ROOT / "projects"
+                            if projects_dir.exists() and projects_dir.is_dir():
+                                for d in projects_dir.iterdir():
+                                    if d.is_dir() and task_id in d.name:
+                                        project_dir = d
+                                        logger.info(f"Found (in projects/): {d}")
+                                        break
+                    if project_dir:
+                        logger.info(f"Found project directory for task {task_id}: {project_dir}")
+
                 # 推送第一次状态
                 if last_status is None and not is_successful:
                     status_info = {
@@ -543,24 +572,6 @@ class AgentService:
                     await self._push_log_status(task_id, ws_task_id, "正在思考中...")
                 
                 await asyncio.sleep(check_interval)
-                
-                # 查找项目目录（支持嵌套查找）
-                project_dir = None
-                if settings.PROJECTS_ROOT.is_dir():
-                    # 策略1：直接在一级子目录中查找
-                    for d in settings.PROJECTS_ROOT.iterdir():
-                        if d.is_dir() and f"{task_id}" in d.name:
-                            project_dir = d
-                            break
-                    # 策略2：在 PROJECTS_ROOT/projects 下查找
-                    if not project_dir:
-                        projects_dir = settings.PROJECTS_ROOT / "projects"
-                        if projects_dir.exists() and projects_dir.is_dir():
-                            for d in projects_dir.iterdir():
-                                if d.is_dir() and task_id in d.name:
-                                    project_dir = d
-                                    logger.info(f"Found (in projects/): {d}")
-                                    break
                 
                 if not project_dir:
                     continue
