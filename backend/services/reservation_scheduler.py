@@ -56,8 +56,8 @@ class ReservationScheduler:
             eh = schedule.get("end_hour", 7)
             edo = schedule.get("end_day_offset", 1)
 
-            window_start = datetime.combine(check_date, datetime.min.time()) + timedelta(days=sdo, hours=sh)
-            window_end = datetime.combine(check_date, datetime.min.time()) + timedelta(days=edo, hours=eh)
+            window_start = datetime.combine(check_date, datetime.min.time()) + timedelta(days=sdo, hours=float(sh))
+            window_end = datetime.combine(check_date, datetime.min.time()) + timedelta(days=edo, hours=float(eh))
 
             if window_start <= now < window_end:
                 return {
@@ -104,10 +104,6 @@ class ReservationScheduler:
         available = settings.RESERVATION_MAX_CONCURRENT - reserved_running
 
         if available <= 0:
-            logger.debug(
-                f"Reservation concurrency full ({reserved_running}/"
-                f"{settings.RESERVATION_MAX_CONCURRENT})"
-            )
             return
 
         # 2. 获取待执行的预约任务（按创建时间排序）

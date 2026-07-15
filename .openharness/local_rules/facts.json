@@ -1,0 +1,26 @@
+{
+  "facts": [
+    {
+      "key": "cron_schedule:0 0 1280 720\n    11",
+      "type": "cron_schedule",
+      "label": "Cron schedule",
+      "value": "0 0 1280 720\n    11",
+      "confidence": 0.7
+    },
+    {
+      "key": "cron_schedule:0 0 1280 720\n     7",
+      "type": "cron_schedule",
+      "label": "Cron schedule",
+      "value": "0 0 1280 720\n     7",
+      "confidence": 0.7
+    },
+    {
+      "key": "cron_schedule:0 0 1280 720\n     3",
+      "type": "cron_schedule",
+      "label": "Cron schedule",
+      "value": "0 0 1280 720\n     3",
+      "confidence": 0.7
+    }
+  ],
+  "last_updated": "2026-07-15T02:47:06.820882+00:00"
+}

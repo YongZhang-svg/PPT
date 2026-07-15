@@ -37,10 +37,10 @@ def validate_booking(now: datetime) -> dict:
 
     规则：
       1. 日期未被禁用
-      2. 执行窗口尚未打开（now < window_start）
+      2. 当前时间在预约开放时段内（固定 08:00~17:30）
       3. 还有剩余名额
 
-    执行窗口 = slot_date 的 start_time
+    执行窗口由调度器通过 start_hour/end_hour 独立控制，与预约准入解耦。
     """
     today = now.date()
 
@@ -53,25 +53,18 @@ def validate_booking(now: datetime) -> dict:
             "message": f"{today.isoformat()} 因夜间服务升级，暂停预约",
         }
 
-    # 2. 执行窗口是否已打开
-    schedule = rs.get_schedule_for_date(today)
-    sh = schedule.get("start_hour", 21)
-    sdo = schedule.get("start_day_offset", 0)
-    eh = schedule.get("end_hour", 7)
-    edo = schedule.get("end_day_offset", 1)
-
-    window_start = datetime.combine(today, datetime.min.time()) + timedelta(days=sdo, hours=sh)
-    window_end = datetime.combine(today, datetime.min.time()) + timedelta(days=edo, hours=eh)
-
-    if now >= window_start:
+    # 2. 预约开放时段检查（固定 08:30~19:00）
+    current_hour = now.hour + now.minute / 60.0
+    if current_hour < 8.5 or current_hour >= 19:
         return {
             "allowed": False,
             "slot_date": None,
             "max_slots": 0,
-            "message": f"今天的执行窗口已打开（{window_start.strftime('%H:%M')}），无法再预约",
+            "message": "预约开放时间为 08:30~19:00，当前不在开放时段",
         }
 
     # 3. 名额
+    schedule = rs.get_schedule_for_date(today)
     max_slots = schedule["slot_limit"]
     if max_slots <= 0:
         return {
@@ -89,7 +82,13 @@ def validate_booking(now: datetime) -> dict:
             "message": f"今天预约名额已满（{used}/{max_slots}）",
         }
 
-    # 构建提示文案
+    # 构建提示文案（显示执行窗口）
+    sh = schedule.get("start_hour", 21)
+    sdo = schedule.get("start_day_offset", 0)
+    eh = schedule.get("end_hour", 7)
+    edo = schedule.get("end_day_offset", 1)
+    window_start = datetime.combine(today, datetime.min.time()) + timedelta(days=sdo, hours=float(sh))
+    window_end = datetime.combine(today, datetime.min.time()) + timedelta(days=edo, hours=float(eh))
     msg = (f"预约成功，将在 {window_start.strftime('%m-%d %H:%M')}"
            f" 至 {window_end.strftime('%m-%d %H:%M')} 执行")
 
@@ -216,7 +215,6 @@ async def create_reservation(
         status=task_data["status"],
         queue_position=used_after,
         message=f"预约成功，您已成功预约 {target_date.isoformat()} 的夜间生成时段，"
-                f"（{used_after}/{max_slots}），预约任务ID: {task_data['task_id']}",
         created_at=task_data["created_at"],
         login_name=login_name,
         prompt=prompt,
@@ -468,7 +466,7 @@ async def update_admin_config(body: dict):
     date_updates = body.get("dates", {})
     for date_str, cfg in date_updates.items():
         try:
-            date.fromisoformat(date_str)
+            target_date = date.fromisoformat(date_str)
         except ValueError:
             raise HTTPException(400, f"无效日期格式: {date_str}")
 

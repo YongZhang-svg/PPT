@@ -80,9 +80,9 @@ def _init_db():
             CREATE TABLE IF NOT EXISTS reservation_date_config (
                 date_key          VARCHAR(20) NOT NULL PRIMARY KEY,
                 slot_limit        INTEGER NOT NULL DEFAULT 150,
-                start_hour        INTEGER DEFAULT 21,
+                start_hour        NUMERIC(5,1) DEFAULT 21,
                 start_day_offset  INTEGER DEFAULT 0,
-                end_hour          INTEGER DEFAULT 7,
+                end_hour          NUMERIC(5,1) DEFAULT 7,
                 end_day_offset    INTEGER DEFAULT 1,
                 disabled          BOOLEAN NOT NULL DEFAULT FALSE,
                 reason            TEXT DEFAULT '',
@@ -212,13 +212,13 @@ def upsert_config(date_key: str, **kwargs) -> bool:
         values.append(int(kwargs["slot_limit"]))
     if "start_hour" in kwargs and kwargs["start_hour"] is not None:
         set_clauses.append("start_hour = %s")
-        values.append(int(kwargs["start_hour"]))
+        values.append(float(kwargs["start_hour"]))
     if "start_day_offset" in kwargs and kwargs["start_day_offset"] is not None:
         set_clauses.append("start_day_offset = %s")
         values.append(int(kwargs["start_day_offset"]))
     if "end_hour" in kwargs and kwargs["end_hour"] is not None:
         set_clauses.append("end_hour = %s")
-        values.append(int(kwargs["end_hour"]))
+        values.append(float(kwargs["end_hour"]))
     if "end_day_offset" in kwargs and kwargs["end_day_offset"] is not None:
         set_clauses.append("end_day_offset = %s")
         values.append(int(kwargs["end_day_offset"]))
@@ -255,9 +255,9 @@ def upsert_config(date_key: str, **kwargs) -> bool:
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (date_key,
                  int(insert_kw.get("slot_limit", 150)),
-                 int(insert_kw.get("start_hour", 21)),
+                 float(insert_kw.get("start_hour", 21)),
                  int(insert_kw.get("start_day_offset", 0)),
-                 int(insert_kw.get("end_hour", 7)),
+                 float(insert_kw.get("end_hour", 7)),
                  int(insert_kw.get("end_day_offset", 1)),
                  bool(insert_kw.get("disabled", False)),
                  str(insert_kw.get("reason", "")),

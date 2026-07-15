@@ -467,7 +467,15 @@ function syncRunningTasks(backendTasks: UserHistoryItem[]) {
     }
   }
 
-  // 2. 补充后端仍在运行但本地遗漏的任务（如 tryResumeTask 过期过滤掉的）
+  // 2. 移除后端已不存在的运行任务（预约任务被后端过滤、已过期等）
+  for (const taskId of chatStore.runningTaskIds) {
+    if (!backendTaskMap.has(taskId)) {
+      console.log(`Sync: task ${taskId} no longer in backend list, removing`)
+      chatStore.clearRunningTask(taskId)
+    }
+  }
+
+  // 3. 补充后端仍在运行但本地遗漏的任务（如 tryResumeTask 过期过滤掉的）
   for (const task of backendTasks) {
     if (task.status === 'running' && !chatStore.runningTaskIds.includes(task.task_id)) {
       console.log(`Sync: task ${task.task_id} is running on backend, adding to running tasks`)

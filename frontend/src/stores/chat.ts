@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ChatMessage, TaskSettings, SlidePreview } from '@/types'
-import { startGeneration, createWebSocket, createQueueWebSocket, getTemplates, cancelQueue as cancelQueueApi, cancelTask as cancelTaskApi, getDownloadUrl, getMonthlyCompletedCount } from '@/api/presentation'
+import { startGeneration, createWebSocket, createQueueWebSocket, getTemplates, cancelQueue as cancelQueueApi, cancelTask as cancelTaskApi, getDownloadUrl, getMonthlyCompletedCount, getUserHistory } from '@/api/presentation'
 import { ElMessage } from 'element-plus'
 import queueIcon from '@/assets/queue.png'
 import cancelIcon from '@/assets/cancel.png'
@@ -515,7 +515,26 @@ export const useChatStore = defineStore('chat', () => {
 
     console.log(`Found ${saved.tasks.length} running task(s), pending resume:`, saved.tasks[0].taskId)
 
+    // 异步校验：调用后端 API 过滤已被清理或预约任务残留
+    verifyRunningTasks(loginName.value || 'shanghai')
+
     return true
+  }
+
+  // 校验 localStorage 中的运行任务是否仍然有效
+  async function verifyRunningTasks(loginName: string) {
+    try {
+      const resp = await getUserHistory(loginName, 100, 0)
+      const backendTaskIds = new Set(resp.tasks.map((t: any) => t.task_id))
+      for (const tid of runningTaskIds.value) {
+        if (!backendTaskIds.has(tid)) {
+          clearRunningTask(tid)
+          console.log(`verifyRunningTasks: removed stale task ${tid}`)
+        }
+      }
+    } catch {
+      // 校验失败不阻塞
+    }
   }
 
   // 用户确认恢复：连接 WS 并发送 resume
