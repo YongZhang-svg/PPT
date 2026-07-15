@@ -214,7 +214,7 @@ async def create_reservation(
         slot_date=target_date.isoformat(),
         status=task_data["status"],
         queue_position=used_after,
-        message=f"预约成功，您已成功预约 {target_date.isoformat()} 的夜间生成时段，"
+        message=f"预约成功，您已成功预约 {target_date.isoformat()} 的夜间生成时段，",
         created_at=task_data["created_at"],
         login_name=login_name,
         prompt=prompt,
@@ -398,7 +398,7 @@ async def get_schedule():
     return ScheduleResponse(dow=dow_resp, overrides=overrides_resp)
 
 
-@router.put("/admin/schedule", tags=["admin"])
+@router.post("/admin/schedule", tags=["admin"])
 async def update_schedule(body: dict):
     """更新预约调度配置
 
@@ -445,7 +445,7 @@ async def get_admin_config():
     return await get_schedule()
 
 
-@router.put("/admin/config", tags=["admin"])
+@router.post("/admin/config", tags=["admin"])
 async def update_admin_config(body: dict):
     """更新统一日期配置
 
