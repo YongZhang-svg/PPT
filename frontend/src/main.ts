@@ -22,6 +22,9 @@ async function bootstrap() {
     chatStore.userName = urlUser
     chatStore.loginName = urlUser
     chatStore.linkedOrgName = urlUser
+    const w = window as any
+    const guwpToken = w.getGuwpToken?.() || ''
+    chatStore.setGuwpToken(guwpToken)
   } else {
     const w = window as any
 
@@ -52,18 +55,23 @@ async function bootstrap() {
         console.log('%c[GUIP] globalInfo 完整数据', 'color: #8b5cf6; font-weight: bold; font-size: 14px;')
         console.log(info)
         // 用户信息存入 store（在 mount 之前完成）
+        const chatStore = useChatStore()
         chatStore.userName = user.userName || 'shanghai'
         chatStore.loginName = user.loginName || 'shanghai'
         chatStore.linkedOrgName = user.linkedOrgName || 'shanghai'
+        const guwpToken = w.getGuwpToken?.() || ''
+        chatStore.setGuwpToken(guwpToken)
       } catch (error) {
         console.error('获取 GUIP 用户信息失败:', error)
       }
     } else {
       // GuipAPI.xc2.js 不可用（外网环境），使用默认值
       console.log('%c[GUIP] GuipAPI 不可用，使用默认用户信息', 'color: #f59e0b; font-weight: bold; font-size: 14px;')
+      const chatStore = useChatStore()
       chatStore.userName = 'shanghai'
       chatStore.loginName = 'shanghai'
       chatStore.linkedOrgName = 'shanghai'
+      chatStore.setGuwpToken('')
     }
   }
 

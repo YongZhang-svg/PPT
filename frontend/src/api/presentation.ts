@@ -118,6 +118,19 @@ export async function downloadFile(url: string): Promise<Response> {
 }
 
 /**
+ * 加密文件
+ */
+export async function encryptFile(file: Blob, filename: string, guwpToken: string): Promise<Response> {
+  const formData = new FormData()
+  formData.append('file', file, filename)
+  formData.append('guwp_token', guwpToken)
+  return fetch('/ppt_agent/api/encryption/encrypt', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+/**
  * 创建WebSocket连接
  */
 export function createWebSocket(taskId: string, model: string = 'GLM-5.1'): WebSocket {

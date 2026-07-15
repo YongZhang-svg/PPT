@@ -278,7 +278,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useChatStore } from '@/stores/chat'
-import { getUserHistory, cancelTask, hardDeleteTask, downloadFile, getTaskStatus, getMonthlyCompletedCount, getUserReservations, cancelReservation } from '@/api/presentation'
+import { getUserHistory, cancelTask, hardDeleteTask, downloadFile, encryptFile, getTaskStatus, getMonthlyCompletedCount, getUserReservations, cancelReservation } from '@/api/presentation'
 import type { UserHistoryItem, ReservationResponse } from '@/types'
 import downloadIcon from '@/assets/download.png'
 import deleteIcon from '@/assets/icons/删除.png'
@@ -579,21 +579,69 @@ async function handleDownload(task: UserHistoryItem) {
   try {
     const response = await downloadFile(task.file_url)
     if (!response.ok) throw new Error(`Download failed: ${response.status}`)
-    const blob = await response.blob()
-    const url = window.URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    const filename = task.file_url.split('/').pop() || 'presentation.pptx'
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    window.URL.revokeObjectURL(url)
+
+    const urlFilename = task.file_url.split('/').pop() || 'presentation.pptx'
+    const filename = urlFilename.split('?')[0]
+
+    if (chatStore.guwpToken) {
+      const blob = await response.blob()
+      const encryptResponse = await encryptFile(blob, filename, chatStore.guwpToken)
+      if (!encryptResponse.ok) {
+        if (encryptResponse.status === 401) {
+          const errData = await encryptResponse.json().catch(() => ({}))
+          ElMessage.error(errData.detail || '请刷新后重试')
+          return
+        }
+        console.warn('Encryption failed, falling back to unencrypted download')
+        const fallbackUrl = window.URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = fallbackUrl
+        a.download = filename
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        window.URL.revokeObjectURL(fallbackUrl)
+        return
+      }
+      const encryptedDisposition = encryptResponse.headers.get('Content-Disposition')
+      let encryptedFilename = filename
+      if (encryptedDisposition) {
+        const utf8Match = encryptedDisposition.match(/filename\*=UTF-8''(.+)/i)
+        if (utf8Match && utf8Match[1]) {
+          encryptedFilename = decodeURIComponent(utf8Match[1])
+        } else {
+          const filenameMatch = encryptedDisposition.match(/filename="?(.+?)"?(?:;|$)/i)
+          if (filenameMatch && filenameMatch[1]) {
+            encryptedFilename = filenameMatch[1]
+          }
+        }
+      }
+      const encryptedBlob = await encryptResponse.blob()
+      const url = window.URL.createObjectURL(encryptedBlob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = encryptedFilename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+    } else {
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+    }
   } catch {
     console.error('Download error')
     ElMessage.error('下载失败，请稍后重试')
   }
 }
+
 
 // 删除
 async function handleDelete(task: UserHistoryItem) {

@@ -83,7 +83,7 @@ import type { SlidePreview } from '@/types'
 import downloadIcon from '@/assets/download.png'
 import cancelIcon from '@/assets/icons/暂停.png'
 import { useChatStore } from '@/stores/chat'
-import { downloadFile } from '@/api/presentation'
+import { downloadFile, encryptFile } from '@/api/presentation'
 
 const chatStore = useChatStore()
 const downloadUrl = computed(() => chatStore.downloadUrl)
@@ -206,7 +206,33 @@ async function handleDownload() {
     // 成功获取文件
     const contentDisposition = response.headers.get('Content-Disposition')
     const filename = parseFilename(contentDisposition)
-    await triggerDownload(response, filename)
+
+    if (chatStore.guwpToken) {
+      const blob = await response.blob()
+      const encryptResponse = await encryptFile(blob, filename, chatStore.guwpToken)
+      if (!encryptResponse.ok) {
+        if (encryptResponse.status === 401) {
+          const errData = await encryptResponse.json().catch(() => ({}))
+          ElMessage.error(errData.detail || '请刷新后重试')
+          return
+        }
+        console.warn('Encryption failed, falling back to unencrypted download')
+        const fallbackUrl = window.URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = fallbackUrl
+        a.download = filename
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        window.URL.revokeObjectURL(fallbackUrl)
+        return
+      }
+      const encryptedDisposition = encryptResponse.headers.get('Content-Disposition')
+      const encryptedFilename = encryptedDisposition ? parseFilename(encryptedDisposition) : filename
+      await triggerDownload(encryptResponse, encryptedFilename)
+    } else {
+      await triggerDownload(response, filename)
+    }
     
   } catch {
     console.error('Download error')
