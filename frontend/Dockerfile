@@ -16,7 +16,7 @@
 # Nginx Serve Stage
 # ─────────────────────────────────────────────────────────────
 
-FROM ppt-master:frontend-vue
+FROM ppt-master:frontend
 
 COPY ./dist /usr/share/nginx/html
 
