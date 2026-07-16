@@ -29,29 +29,16 @@
       <div class="input-actions">
         <div class="input-actions-left">
           <!-- 预约开关 -->
-          <div class="reservation-toggle-group">
-            <label class="reservation-toggle" :class="{ active: isReservation }" @click="toggleReservation">
-              <svg viewBox="0 0 1024 1024" width="14" height="14" style="flex-shrink:0;"><path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64z m0 820c-205.4 0-372-166.6-372-372s166.6-372 372-372 372 166.6 372 372-166.6 372-372 372z" fill="currentColor"/><path d="M512 336m-48 0a48 48 0 1 0 96 0 48 48 0 1 0-96 0Z" fill="currentColor"/><path d="M536 448h-48c-4.4 0-8 3.6-8 8v272c0 4.4 3.6 8 8 8h48c4.4 0 8-3.6 8-8V456c0-4.4-3.6-8-8-8z" fill="currentColor"/></svg>
-              <span>预约执行</span>
-            </label>
-            <!-- 日期选择 - 仅在预约模式下显示 -->
-            <el-date-picker
-              v-if="isReservation"
-              v-model="reservationDate"
-              type="date"
-              placeholder="选择执行日期"
-              :disabled-date="disabledReservationDate"
-              value-format="YYYY-MM-DD"
-              size="small"
-              class="reservation-date-picker"
-              style="width:120px;min-width:0"
-              @change="handleReservationDateChange"
-            />
-                        <span v-if="slotInfo && isReservation" class="slot-info-text" :class="{ 'slot-full': slotInfo.available <= 0 }">
-              <template v-if="slotInfo.available > 0">剩余名额{{ slotInfo.available }}</template>
-              <template v-else>名额已满</template>
-            </span>
-          </div>
+          <el-tooltip placement="top" :show-after="0" effect="dark" popper-class="switch-tooltip-popper">
+            <template #content>
+              <div class="switch-tooltip-content">21：00后执行，<br />生成后自动保存至个人空间</div>
+            </template>
+            <el-switch v-model="autoOptimize" inline-prompt active-text="定时执行" inactive-text="定时执行" />
+          </el-tooltip>
+          <span v-if="slotInfo" class="slot-info-text" :class="{ 'slot-full': slotInfo.available <= 0 }">
+            <template v-if="slotInfo.available > 0">剩余名额{{ slotInfo.available }}</template>
+            <template v-else>名额已满</template>
+          </span>
         </div>
         <div class="input-actions-right">
         <el-select v-model="choiceMadel" size="small" class="page-select" placement="top" :disabled="chatStore.isGenerating" placeholder="模型选择" popper-class="model-select-popper">
@@ -128,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useChatStore } from '@/stores/chat'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
@@ -153,6 +140,30 @@ const settings = ref({
 
 // 预约相关状态
 const isReservation = ref(false)
+const autoOptimize = computed({
+  get: () => isReservation.value,
+  set: (val: boolean) => {
+    if (chatStore.isGenerating) return
+    if (val) {
+      const timeFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false })
+      const [sh, sm] = timeFmt.format(new Date()).split(':').map(Number)
+      const hour = sh + sm / 60
+      if (hour < 8.5 || hour >= 19.5) {
+        ElMessage.warning('当前时段不可预约（可预约时间 08:30~19:30）')
+        return
+      }
+    }
+    isReservation.value = val
+    if (!val) {
+      reservationDate.value = ''
+      slotInfo.value = null
+    } else {
+      const now = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
+      console.log('定时执行已开启，当前时间:', now)
+      setDefaultReservationDate()
+    }
+  }
+})
 const reservationDate = ref('')
 const slotInfo = ref<SlotInfoResponse | null>(null)
 const submittingReservation = ref(false)
@@ -301,72 +312,14 @@ async function handleSend(e?: Event) {
 
 // ─── 预约相关 ──────────────────────────────────────
 
-function toggleReservation() {
-  if (chatStore.isGenerating) return
-  isReservation.value = !isReservation.value
-  if (!isReservation.value) {
-    // 关闭预约模式，重置状态
-    reservationDate.value = ''
-    slotInfo.value = null
-  } else {
-    // 打开预约模式时，设置默认日期
-    setDefaultReservationDate()
-  }
-}
-
 function setDefaultReservationDate() {
-  const now = new Date()
-  const weekday = now.getDay() // 0=Sun, 1=Mon...
-  const hour = now.getHours()
-
-  if (weekday >= 1 && weekday <= 4 && hour < 22) {
-    // 周一至周四 22:00前→ 今晚
-    reservationDate.value = formatDate(now)
-  } else if (weekday === 5) {
-    // 周五 → 周六
-    const sat = new Date(now)
-    sat.setDate(sat.getDate() + 1)
-    reservationDate.value = formatDate(sat)
-  }
-  // 其他情况不设默认
-  
-  if (reservationDate.value) {
-    handleReservationDateChange(reservationDate.value)
-  }
-}
-
-function disabledReservationDate(time: Date): boolean {
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const weekday = now.getDay()
-  const hour = now.getHours()
-
-  // 不能选今天之前
-  if (time.getTime() < today.getTime()) return true
-
-  const day = time.getDay()
-  // 周六/周日不可选
-  if (day === 0 || day === 6) return true
-
-  // 周一至周四：22:00前只能选今天，22:00后只能选明天
-  if (weekday >= 1 && weekday <= 4) {
-    if (hour >= 22) {
-      const tomorrow = new Date(today)
-      tomorrow.setDate(tomorrow.getDate() + 1)
-      return time.getTime() !== tomorrow.getTime()
-    }
-    return time.getTime() !== today.getTime()
-  }
-
-  // 周五：只能选周六
-  if (weekday === 5) {
-    const saturday = new Date(today)
-    saturday.setDate(saturday.getDate() + 1)
-    return time.getTime() !== saturday.getTime()
-  }
-
-  // 周末：不可选
-  return true
+  const formatter = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+  const parts = formatter.formatToParts(new Date())
+  const y = parts.find(p => p.type === 'year')!.value
+  const m = parts.find(p => p.type === 'month')!.value
+  const d = parts.find(p => p.type === 'day')!.value
+  reservationDate.value = `${y}-${m}-${d}`
+  handleReservationDateChange(reservationDate.value)
 }
 
 async function handleReservationDateChange(dateStr: string | null) {
@@ -382,13 +335,6 @@ async function handleReservationDateChange(dateStr: string | null) {
   }
 }
 
-function formatDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 async function handleReservationSubmit() {
   if (!inputText.value.trim() && uploadedFiles.value.length === 0) {
     ElMessage.warning('请输入指令或上传文件后再预约')
@@ -399,7 +345,7 @@ async function handleReservationSubmit() {
     return
   }
   if (slotInfo.value && slotInfo.value.available <= 0) {
-    ElMessage.warning('所选日期的预约名额已满，请选择其他日期')
+    ElMessage.warning('当前日期的预约名额已满，请明天再约!!!')
     return
   }
 
@@ -545,36 +491,30 @@ defineExpose({ updateTemplate })
   flex-shrink: 0;
 }
 
-.reservation-toggle-group {
+.actions-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
 }
 
-.reservation-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  cursor: pointer;
-  color: #909399;
-  font-size: 12px;
-  white-space: nowrap;
-  transition: all 0.2s;
-  user-select: none;
+:deep(.el-switch) {
+  --el-switch-on-color: #409EFF;
+  font-size: 14px;
 }
 
-.reservation-toggle:hover {
-  border-color: #409eff;
-  color: #409eff;
+:deep(.el-switch__core) {
+  width: 80px !important;
+  height: 26px !important;
 }
 
-.reservation-toggle.active {
-  border-color: #409eff;
-  background: #ecf5ff;
-  color: #409eff;
+:deep(.el-switch__core:after) {
+  width: 18px !important;
+  height: 18px !important;
+  top: 1px !important;
+}
+
+:deep(.el-switch.is-checked .el-switch__core:after) {
+  transform: translateX(22px) !important;
 }
 
 .reservation-date-picker {
@@ -865,6 +805,16 @@ defineExpose({ updateTemplate })
   border-radius: 8px;
 }
 
+.switch-tooltip-content {
+  line-height: 1.8;
+  font-size: 15px;
+  color: #fff;
+  background: #409EFF;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-align: center;
+}
+
 .generate-btn {
   background: transparent;
   border: none;
@@ -936,7 +886,8 @@ defineExpose({ updateTemplate })
 <style>
 /* 通过popper-class="upload-tooltip-popper"精准定位到该提示框 */
 /* 隐藏默认边框线，设置蓝色背景和圆角 */
-.upload-tooltip-popper {
+.upload-tooltip-popper,
+.switch-tooltip-popper {
   /* 设置背景色为蓝色 */
   background: #409EFF !important;
   /* 移除默认边框线（这是白色/黑色框线的来源） */
@@ -950,13 +901,15 @@ defineExpose({ updateTemplate })
 }
 
 /* 箭头背景色与蓝色背景融合 */
-.upload-tooltip-popper .el-popper__arrow::before {
+.upload-tooltip-popper .el-popper__arrow::before,
+.switch-tooltip-popper .el-popper__arrow::before {
   background: #409EFF !important;
   border: none !important;
 }
 
 /* 隐藏箭头的边框线 */
-.upload-tooltip-popper .el-popper__arrow::after {
+.upload-tooltip-popper .el-popper__arrow::after,
+.switch-tooltip-popper .el-popper__arrow::after {
   display: none !important;
 }
 </style>
